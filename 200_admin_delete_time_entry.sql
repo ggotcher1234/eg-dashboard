@@ -23,11 +23,11 @@
 --
 -- ON INVOICES. An issued invoice is a frozen snapshot -- program_invoices
 -- carries its own line_items and total_due -- so removing an entry never
--- changes paperwork that has already gone out. What it can do is leave the
--- dashboard's hours disagreeing with an invoice raised from them. The
--- confirm on the page says exactly that; the function does not refuse it,
--- because a double entry on an already-invoiced month is precisely the
--- thing somebody needs to be able to fix.
+-- changes paperwork that has already gone out. What it CAN do is leave the
+-- dashboard's hours disagreeing with an invoice raised from them. This
+-- version warned about that and allowed it. Rita (30/11/26), asked which
+-- she wanted: "I don't want to be able to delete an entry that has already
+-- been billed." 201 makes it refuse instead -- read that file next.
 
 create or replace function public.admin_delete_time_entry(p_entry_id uuid)
 returns jsonb

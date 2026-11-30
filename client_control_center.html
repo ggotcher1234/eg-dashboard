@@ -755,6 +755,12 @@
      it does not look like Correct beside it (Rita, 26/11/26). */
   .history-del-btn { border-color: #e7c9c7; color: var(--danger); }
   .history-del-btn:hover { background: #fdecea; }
+  /* Stands where Remove would be on an entry that has already been
+     invoiced, so the absence of the button is explained rather than
+     noticed (Rita, 30/11/26). */
+  .history-billed { display: inline-block; border: 1px solid #d8e2cf; background: #eef3e9;
+                    color: var(--accent-dark); border-radius: 5px; font-size: 11px;
+                    font-weight: 700; padding: 1px 7px; cursor: help; }
   .history-was { display: block; padding: 2px 0 0 4px; font-size: 11.5px; color: #8a6d3b; font-style: italic; }
   .history-edit-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 0 2px 4px; }
   .history-edit-form input { border: 1px solid var(--border); border-radius: 5px; padding: 4px 6px;
@@ -4539,7 +4545,9 @@
           <span class="history-entry-main">
             ${e.entry_date} — ${e.hours} hrs
             ${isSuperAdmin ? `<button type="button" class="history-edit-btn" data-edit-entry="${e.id}">Correct</button>` : ""}
-            ${isSuperAdmin ? `<button type="button" class="history-edit-btn history-del-btn" data-remove-entry="${e.id}">Remove</button>` : ""}
+            ${isSuperAdmin ? (billedInvoiceFor(e)
+                ? `<span class="history-billed" title="On invoice ${escapeHtml(billedInvoiceFor(e))} \u2014 void that invoice to change these hours">Billed</span>`
+                : `<button type="button" class="history-edit-btn history-del-btn" data-remove-entry="${e.id}">Remove</button>`) : ""}
           </span>
           <span class="history-entry-note">${e.note ? escapeHtml(e.note) : ""}</span>
         </div>
@@ -4560,15 +4568,54 @@
   //
   // One confirm, naming the entry, because this is the only action in the
   // pane that cannot be undone from the pane.
+  // Rita (30/11/26): "I don't want to be able to delete an entry that has
+  // already been billed." Migration 201 is what enforces that -- the page
+  // only stops offering a button the database would refuse.
+  //
+  // "Billed" is not a flag on the entry; nothing marks one. An invoice is a
+  // frozen snapshot whose line_items roll hours up by specialty, with no
+  // link back to the rows they came from. So the test is: a live invoice
+  // exists for this client, for this entry's month, RAISED AFTER THE ENTRY
+  // WAS LOGGED. That last clause is what keeps it honest -- hours added to
+  // a month that was invoiced weeks ago were not on that invoice and stay
+  // removable, which is the likeliest double-entry of all.
+  let billedInvoices = [];
+
+  async function loadBilledInvoices() {
+    billedInvoices = [];
+    if (!currentClient || !isSuperAdmin) return;
+    const { data, error } = await sb
+      .from("program_invoices")
+      .select("invoice_number, billing_month, created_at, line_items")
+      .not("voided", "is", true);
+    // Not fatal. Without this the Remove buttons all show and the database
+    // refuses the billed ones by name, which is a worse experience but not
+    // a wrong one.
+    if (error || !data) return;
+    billedInvoices = data.filter((i) =>
+      Array.isArray(i.line_items)
+      && i.line_items.some((g) => g && g.client_id === currentClient.id));
+  }
+
+  function billedInvoiceFor(entry) {
+    if (!entry || !entry.created_at) return null;
+    const month = String(entry.entry_date || "").slice(0, 7);
+    // Dates, not strings: two ISO timestamps from the same server still
+    // differ in offset spelling and fractional digits, and "+00:00" sorts
+    // before "Z".
+    const loggedAt = new Date(entry.created_at).getTime();
+    const hit = billedInvoices.find((i) =>
+      i.billing_month === month && new Date(i.created_at).getTime() >= loggedAt);
+    return hit ? hit.invoice_number : null;
+  }
+
   async function removeHistoryEntry(entry, assignmentId) {
     const what = `${entry.entry_date} \u2014 ${entry.hours} hrs`
       + (entry.note ? ` (${entry.note})` : "");
-    if (!confirm(
-      `Remove this time entry?\n\n${what}\n\n`
-      + "This cannot be undone. An invoice already raised for that month does "
-      + "not change \u2014 it keeps the figures it was issued with \u2014 so the "
-      + "dashboard and that invoice will disagree by these hours."
-    )) return;
+    // The "these hours will disagree with an invoice" warning that stood
+    // here is gone: as of 201 that case cannot arise, because billed hours
+    // are refused rather than warned about.
+    if (!confirm(`Remove this time entry?\n\n${what}\n\nThis cannot be undone.`)) return;
 
     const { error } = await sb.rpc("admin_delete_time_entry", { p_entry_id: entry.id });
     if (error) { showBanner("Couldn't remove that entry: " + error.message, "error"); return; }
@@ -4642,10 +4689,14 @@
     $("tw-history-list").innerHTML = `<div class="history-empty">Loading…</div>`;
     $("tw-history-overlay").classList.add("open");
 
-    const { data: entries, error } = await sb
-      .from("time_entries")
-      .select("id, hours, entry_date, note, corrected_at, corrected_by, original_entry_date, original_hours")
-      .eq("assignment_id", assignmentId);
+    // created_at is what dates an entry against an invoice -- see
+    // billedInvoiceFor. Both reads go together; neither blocks the other.
+    const [{ data: entries, error }] = await Promise.all([
+      sb.from("time_entries")
+        .select("id, hours, entry_date, note, created_at, corrected_at, corrected_by, original_entry_date, original_hours")
+        .eq("assignment_id", assignmentId),
+      loadBilledInvoices(),
+    ]);
     if (error) {
       $("tw-history-list").innerHTML = `<div class="history-empty">Couldn't load billing history: ${escapeHtml(error.message)}</div>`;
       return;
