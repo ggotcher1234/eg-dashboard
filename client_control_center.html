@@ -4581,20 +4581,31 @@
   // removable, which is the likeliest double-entry of all.
   let billedInvoices = [];
 
+  // Nothing in here may THROW. It is awaited beside the entries read in
+  // openHistory, so a throw takes that await down with it and the pane sits
+  // on "Loading..." for ever -- which is exactly what shipped on 30/11/26,
+  // from this function reaching for currentClient, a name that belongs to
+  // client_workflow_files.html. Here the engagement is activeClient. Hence
+  // the try/catch as well as the guards: a greyed-out button is a nicety,
+  // and a nicety must never be able to hold up the figures.
   async function loadBilledInvoices() {
     billedInvoices = [];
-    if (!currentClient || !isSuperAdmin) return;
-    const { data, error } = await sb
-      .from("program_invoices")
-      .select("invoice_number, billing_month, created_at, line_items")
-      .not("voided", "is", true);
-    // Not fatal. Without this the Remove buttons all show and the database
-    // refuses the billed ones by name, which is a worse experience but not
-    // a wrong one.
-    if (error || !data) return;
-    billedInvoices = data.filter((i) =>
-      Array.isArray(i.line_items)
-      && i.line_items.some((g) => g && g.client_id === currentClient.id));
+    try {
+      if (!activeClient || !isSuperAdmin) return;
+      const { data, error } = await sb
+        .from("program_invoices")
+        .select("invoice_number, billing_month, created_at, line_items")
+        .not("voided", "is", true);
+      // Not fatal. Without this every Remove button shows and the database
+      // refuses the billed ones by invoice number -- a worse experience,
+      // not a wrong one.
+      if (error || !data) return;
+      billedInvoices = data.filter((i) =>
+        Array.isArray(i.line_items)
+        && i.line_items.some((g) => g && g.client_id === activeClient.id));
+    } catch (e) {
+      billedInvoices = [];
+    }
   }
 
   function billedInvoiceFor(entry) {
@@ -4691,12 +4702,26 @@
 
     // created_at is what dates an entry against an invoice -- see
     // billedInvoiceFor. Both reads go together; neither blocks the other.
-    const [{ data: entries, error }] = await Promise.all([
-      sb.from("time_entries")
-        .select("id, hours, entry_date, note, created_at, corrected_at, corrected_by, original_entry_date, original_hours")
-        .eq("assignment_id", assignmentId),
-      loadBilledInvoices(),
-    ]);
+    //
+    // The try is the lesson of 30/11/26, when a bad name in
+    // loadBilledInvoices threw, took this await down with it, and left the
+    // pane reading "Loading..." for ever -- Rita: "It just keeps saying
+    // that it's loading but it never does." The pane had a failure state
+    // for an error the database RETURNS and none for an exception thrown on
+    // the way, so the one bug it could not survive was a plain programming
+    // mistake. Now it says so and stops.
+    let entries, error;
+    try {
+      [{ data: entries, error }] = await Promise.all([
+        sb.from("time_entries")
+          .select("id, hours, entry_date, note, created_at, corrected_at, corrected_by, original_entry_date, original_hours")
+          .eq("assignment_id", assignmentId),
+        loadBilledInvoices(),
+      ]);
+    } catch (e) {
+      $("tw-history-list").innerHTML = `<div class="history-empty">Couldn't load billing history: ${escapeHtml(e && e.message ? e.message : String(e))}</div>`;
+      return;
+    }
     if (error) {
       $("tw-history-list").innerHTML = `<div class="history-empty">Couldn't load billing history: ${escapeHtml(error.message)}</div>`;
       return;
