@@ -1,4 +1,4 @@
--- 199: who has signed in, as an open page.
+-- 199: who has signed in, as an open page.   APPLIED 30/11/26
 --
 -- Greg (22/11/26), after the Roster Sign-ins artifact failed to load: "i
 -- have no need to secure this page in any way. it can easily be an open web
