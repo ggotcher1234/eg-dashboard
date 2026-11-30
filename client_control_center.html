@@ -751,6 +751,10 @@
   .history-edit-btn { border: 1px solid var(--border); background: #fff; color: var(--navy); border-radius: 5px;
                       font-size: 11px; font-weight: 700; padding: 1px 7px; cursor: pointer; font-family: inherit; }
   .history-edit-btn:hover { background: #f3f5f7; }
+  /* Removing an hour is the one thing on this row that cannot be undone, so
+     it does not look like Correct beside it (Rita, 26/11/26). */
+  .history-del-btn { border-color: #e7c9c7; color: var(--danger); }
+  .history-del-btn:hover { background: #fdecea; }
   .history-was { display: block; padding: 2px 0 0 4px; font-size: 11.5px; color: #8a6d3b; font-style: italic; }
   .history-edit-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 0 2px 4px; }
   .history-edit-form input { border: 1px solid var(--border); border-radius: 5px; padding: 4px 6px;
@@ -4535,6 +4539,7 @@
           <span class="history-entry-main">
             ${e.entry_date} — ${e.hours} hrs
             ${isSuperAdmin ? `<button type="button" class="history-edit-btn" data-edit-entry="${e.id}">Correct</button>` : ""}
+            ${isSuperAdmin ? `<button type="button" class="history-edit-btn history-del-btn" data-remove-entry="${e.id}">Remove</button>` : ""}
           </span>
           <span class="history-entry-note">${e.note ? escapeHtml(e.note) : ""}</span>
         </div>
@@ -4542,10 +4547,47 @@
       </div>`;
   }
 
+  // Rita (26/11/26), by email: "I need a way to delete an hour spent entry.
+  // I can change it but I can't delete one that has been entered twice."
+  //
+  // She was right that there was no button, but a button alone would not
+  // have worked: time_entries carried policies for SELECT, INSERT and
+  // UPDATE and none for DELETE, so the database refused every one -- the
+  // quiet way, with a 204 and no rows. Migration 200 adds
+  // admin_delete_time_entry, built like admin_correct_time_entry beside it:
+  // Admin-gated, and it writes the audit row BEFORE the delete, because
+  // afterwards there is nothing left to write one from.
+  //
+  // One confirm, naming the entry, because this is the only action in the
+  // pane that cannot be undone from the pane.
+  async function removeHistoryEntry(entry, assignmentId) {
+    const what = `${entry.entry_date} \u2014 ${entry.hours} hrs`
+      + (entry.note ? ` (${entry.note})` : "");
+    if (!confirm(
+      `Remove this time entry?\n\n${what}\n\n`
+      + "This cannot be undone. An invoice already raised for that month does "
+      + "not change \u2014 it keeps the figures it was issued with \u2014 so the "
+      + "dashboard and that invoice will disagree by these hours."
+    )) return;
+
+    const { error } = await sb.rpc("admin_delete_time_entry", { p_entry_id: entry.id });
+    if (error) { showBanner("Couldn't remove that entry: " + error.message, "error"); return; }
+    showBanner(`Removed ${what}.`, "success");
+    // Both views move: the pane being read, and the Used column behind it.
+    await openHistory(assignmentId);
+    await reloadTeam();
+  }
+
   // The correction form replaces the row it belongs to rather than opening a
   // second overlay on top of this one -- the figures being corrected stay on
   // screen either way, and one overlay deep is enough.
   function wireHistoryEditing(entriesById, assignmentId) {
+    $("tw-history-list").querySelectorAll("[data-remove-entry]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const e = entriesById[btn.dataset.removeEntry];
+        if (e) removeHistoryEntry(e, assignmentId);
+      });
+    });
     $("tw-history-list").querySelectorAll("[data-edit-entry]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const e = entriesById[btn.dataset.editEntry];
