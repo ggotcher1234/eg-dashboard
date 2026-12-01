@@ -155,6 +155,21 @@
 
   let currentUser = null;
   let isSuperAdmin = false;
+  // Greg (1/12/26): "actually, the TL is the one who closes the
+  // engagement." The database has said so all along -- finalize_client
+  // raises "Only a Super Admin or the client's Team Lead can finalize an
+  // engagement (Section 4.1)", and clients_update lets the Team Lead write
+  // project_status. This page was the only thing that disagreed, greying
+  // the button out for everyone but an Admin.
+  let isTeamLeadHere = false;
+  // The other half of the rule, from the enforce_month_end_close trigger: a
+  // Team Lead closes on the LAST DAY OF THE MONTH, an Admin any day. Asked
+  // of the database rather than worked out here, because "the last day of
+  // the month in Eastern time" is exactly the kind of thing two
+  // implementations drift on -- and the one that matters is the one that
+  // throws.
+  let isMonthEnd = false;
+  let nextMonthEnd = null;
   let currentClient = null;
 
   // project_status is the truth, not closed_at. Two live engagements carry a
@@ -302,6 +317,17 @@
       </div>`).join("");
   }
 
+  // "2026-12-31" -> "Wednesday, December 31". Parsed as a local date, not
+  // through Date("2026-12-31"), which is read as UTC midnight and lands on
+  // the 30th for everyone in the Americas -- the same trap as the
+  // engagement start dates.
+  function monthEndLabel(ymd) {
+    const [y, m, d] = String(ymd).split("-").map(Number);
+    if (!y || !m || !d) return String(ymd);
+    return new Date(y, m - 1, d).toLocaleDateString("en-US",
+      { weekday: "long", month: "long", day: "numeric" });
+  }
+
   function renderCloseRow() {
     const done = autoItems.filter((i) => i.ok).length;
     const total = autoItems.length;
@@ -321,12 +347,18 @@
 
     $("tally").innerHTML = `<strong>${done}</strong> of ${total} done.`;
     const ready = autoItems.every((i) => i.ok);
+    // An Admin closes any day; the Team Lead on this engagement closes on
+    // the last day of the month. Anyone else cannot close at all. The same
+    // three cases the database applies, in the same order, so the button is
+    // live exactly when the write would go through.
+    const mayClose = isSuperAdmin || (isTeamLeadHere && isMonthEnd);
     $("close-row").innerHTML = `
-      <button type="button" class="btn-close" id="btn-close" ${ready && isSuperAdmin ? "" : "disabled"}>Close Engagement</button>
-      <span class="close-blocked">${
+      <button type="button" class="btn-close" id="btn-close" ${ready && mayClose ? "" : "disabled"}>Close Engagement</button>
+      <span class="close-blocked">${escapeHtml(
         !ready ? "Every item above has to be ticked first."
-        : !isSuperAdmin ? "An Admin presses this one."
-        : ""}</span>`;
+        : mayClose ? ""
+        : isTeamLeadHere ? `Team Leads close on the last day of the month${nextMonthEnd ? " \u2014 the next is " + monthEndLabel(nextMonthEnd) : ""}.`
+        : "The Team Lead on this engagement, or an Admin, presses this one.")}</span>`;
     $("btn-close")?.addEventListener("click", closeEngagement);
   }
 
@@ -422,6 +454,26 @@
       client.econ_dev_companies ? `Program: ${escapeHtml(client.econ_dev_companies.name)}` : "",
       `Team Lead: ${escapeHtml((lead && lead.users && lead.users.full_name) || "—")}`,
     ].filter(Boolean).join("<br>");
+
+    // Mirrors is_team_lead_of_client() in the database: not viewing as a
+    // consultant, and holding the is_team_lead row on THIS engagement.
+    // currentUser.role is already the effective role -- role_view.js sets it
+    // before anything reads it -- so a Team Lead viewing as a Specialist
+    // gets the Specialist's answer here and from the database alike.
+    isTeamLeadHere = !!currentUser && currentUser.role !== "consultant"
+      && (assignments || []).some((a) => a.is_team_lead && a.user_id === currentUser.id);
+
+    // Only an Admin can close off month end, so only a Team Lead needs to
+    // ask. Failing open would light a button the trigger then refuses, so a
+    // failed read leaves it shut with the date unknown.
+    if (!isSuperAdmin && isTeamLeadHere) {
+      const [{ data: atEnd }, { data: when }] = await Promise.all([
+        sb.rpc("is_month_end_eastern"),
+        sb.rpc("month_end_eastern"),
+      ]);
+      isMonthEnd = atEnd === true;
+      nextMonthEnd = when || null;
+    }
 
     autoItems = buildAutoItems(content, questions || [], evalRows || [], hours);
     $("close-view").classList.remove("hidden");
