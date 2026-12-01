@@ -617,6 +617,23 @@
      early, so header / .breadcrumb-bar / .ai-drawer stopped being hidden
      and the embedded page showed its own masthead inside the pane. */
   body.embed-mode { background: transparent; }
+  /* NO SCROLLBAR OF ITS OWN WHEN EMBEDDED, and not for tidiness -- it is
+     what stops the pane flickering (Greg, 1/12/26: "the right column is
+     blinking").
+     The workspace sizes this iframe to the page's content with a
+     ResizeObserver. A vertical scrollbar inside the iframe takes ~15px off
+     the content width, and any row of buttons sitting near its wrap point
+     changes HEIGHT when the width moves. That closes a circuit the height
+     logic was never built for: wrap -> taller -> iframe grows -> scrollbar
+     goes -> wider -> unwrap -> shorter -> iframe shrinks -> scrollbar
+     returns -> wrap again, several times a second.
+     The 28px deadband in client_control_center.html was reasoned about as
+     a scrollbar-measurement problem ("the loop needs a shrink to complete
+     the circuit"); it does not help when the content's real height depends
+     on the width. Removing the scrollbar removes the width change, so the
+     measurement is stable whatever is on the row. The parent is sizing this
+     page to fit anyway -- an inner scrollbar was never wanted. */
+  body.embed-mode { overflow-y: hidden; }
   body.embed-mode .page-shell { max-width: none; margin: 0; padding: 0 0 40px; }
 
   /* Greg (9/15/26): "i thought we extended this email window so it's not so
@@ -2225,7 +2242,11 @@
     // One way in means no menu to choose it from: the row offers the single
     // thing you can do, as a button.
     if (f.formOnly) {
-      actions.innerHTML = `<button type="button" class="wf-btn" data-wf-create>Create Controlling Document</button>`;
+      // "Create Document", not "Create Controlling Document": the row's own
+      // heading says which document this is, and the longer label put three
+      // buttons exactly at this row's wrap point -- the flicker above found
+      // that threshold the day it shipped. Shorter is also just better here.
+      actions.innerHTML = `<button type="button" class="wf-btn" data-wf-create>Create Document</button>`;
       actions.querySelector("[data-wf-create]").addEventListener("click", () => openControllingDocumentForm());
       container.innerHTML = "";
       return;
