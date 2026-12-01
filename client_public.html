@@ -1775,6 +1775,16 @@
         });
       }
     });
+    // Greg (1/12/26): "I always want to show 4 cards even if one or more
+    // are empty so that the team doesn't feel like something was left out."
+    // So a spare slot is a real card, not white space -- but headed
+    // "Additional Questions" rather than a work area, because the empty box
+    // we started out removing was one that named an area and so implied
+    // work nobody had done. This names nothing and claims nothing: there is
+    // a place for more, and nothing is in it.
+    while (columns.length < RESEARCH_SLOTS) {
+      columns.push({ label: "Additional Questions", icon: "\u{1F50D}", entries: [], placeholder: true });
+    }
     return columns.slice(0, RESEARCH_SLOTS);
   }
 
@@ -1783,13 +1793,11 @@
     const cards = columns.map((col) => `
       <div class="research-card">
         <div class="rc-header"><span>${col.icon}</span> ${escapeHtml(col.label)}</div>
-        <div class="rc-body">${renderResearchAreaBody(col.entries, expandAll)}</div>
+        <div class="rc-body">${col.placeholder
+          ? `<div class="rc-empty">No additional questions for this engagement.</div>`
+          : renderResearchAreaBody(col.entries, expandAll)}</div>
       </div>
     `);
-    // The leftover slots are left as nothing at all -- no card, no heading,
-    // no border. The grid keeps its four tracks, so the cards that are here
-    // are exactly the width they are on every other dashboard. An empty
-    // LABELLED box is the thing being removed; empty space claims nothing.
     $("research-grid").innerHTML = cards.join("");
     wireDocLinks($("research-grid"));
   }
