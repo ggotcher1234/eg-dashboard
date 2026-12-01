@@ -381,8 +381,20 @@
   .wf-step-3.filled:hover { background: var(--navy-light); }
   .wf-eval-detail-btn { cursor: pointer; }
 
-  .research-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 4px; margin-bottom: 16px; }
-  .research-card { border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #fff; }
+  /* FOUR columns, always, every engagement (Greg, 1/12/26: "i want to keep
+     all dashboards looking the same in terms of 4 columns, same width. it
+     just looks good"). auto-fit used to widen the cards when there were
+     fewer of them, so no two dashboards matched. A fixed four means a card
+     is the same width on every engagement, and an unused slot is white
+     space rather than a wider neighbour. */
+  .research-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 4px; margin-bottom: 16px; }
+  @media (max-width: 900px) { .research-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .research-grid { grid-template-columns: 1fr; } }
+  /* A column is a flex column so its body can fill the card, and the grid
+     stretches every card in the row to the tallest. Equal heights without a
+     fixed height -- see .rc-body. */
+  .research-card { border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #fff;
+                   display: flex; flex-direction: column; }
   .research-card .rc-header { background: var(--accent); color: #fff; padding: 11px 14px; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
   /* Greg (8/30/26): "double the height of this row and each box needs to
      scroll if there are documents extending below the visible box." A
@@ -396,7 +408,13 @@
      which reads as broken rather than as "there is more below". 300 shows
      four comfortably. The fixed height and the internal scroll are both kept
      deliberately: they are what keeps the four boxes level in the row. */
-  .research-card .rc-body { padding: 12px 11px; height: 300px; overflow-y: auto; }
+  /* ...and that is what this is instead of height:300px. The fixed height
+     did keep the row level, but it did it by hiding content: Riker's Q4 sat
+     below the fold of a scrollbar inside the card and Greg went looking for
+     it under a different heading. Grid already levels the row, so the body
+     grows to what it holds and every card in the row matches the tallest.
+     Nothing is hidden and the row is still square. */
+  .research-card .rc-body { padding: 12px 11px; flex: 1 1 auto; }
   .research-card .rc-empty { color: var(--muted); font-size: 12.5px; font-style: italic; }
   /* The questions, when an engagement opts into showing them: quieter than
      the document links they sit above, since the files are what a client
@@ -573,7 +591,7 @@
     .card, .research-card, .action-bar, .action-body { break-inside: avoid; }
     /* The fixed-height/scroll box (above) is a screen-only convenience --
        printing/PDF should still show every document, not clip to 180px. */
-    .research-card .rc-body { height: auto !important; overflow: visible !important; }
+    .research-card .rc-body { overflow: visible !important; }
     /* A clamped line is a screen convenience. On paper the whole question
        and the whole summary print, open or closed. */
     .rc-disclose > summary { display: block !important; }
@@ -1683,14 +1701,96 @@
     `).join("");
   }
 
+  // ---------- Which questions go in which of the four columns ----------
+  // Greg (1/12/26), on CargoSense: "on occasion ... we have no MR questions
+  // and no Inbound Questions but i stuck in two outbound questions there to
+  // spread them out."
+  //
+  // He was filing Outbound work under Market Dynamics so the client would
+  // not see empty boxes -- and eleven of the twenty engagements with
+  // questions were showing at least one empty box anyway. Kyrgies was
+  // showing three.
+  //
+  // So the four slots are no longer four fixed areas. They are four slots
+  // handed out among the areas that actually HAVE questions, and each slot
+  // is headed by the area of the questions in it -- which means a heading
+  // repeats when an area holds more than one slot, and never names an area
+  // the work is not. Greg's own example: four Outbound questions become
+  // four columns reading Outbound Marketing with one question in each.
+  //
+  // HOW THE SLOTS ARE HANDED OUT
+  // Every area with anything gets one. The remaining slots go by highest
+  // questions-per-slot-it-would-then-have (D'Hondt), which is just "the
+  // column that would be most crowded gets the help first". An area never
+  // takes more slots than it has questions, so a slot is never created
+  // empty -- with three questions in one area you get three columns and the
+  // fourth is white space. Greg: "Column 4 empty, which is OK. 1 question
+  // per column is very clear and orderly."
+  const RESEARCH_SLOTS = 4;
+
+  function planResearchColumns(data) {
+    const areas = RESEARCH_AREAS.map(([key, label, icon]) => {
+      const entries = (data[key] || []).filter(Boolean);
+      return {
+        key, label, icon,
+        questions: entries.filter((e) => typeof e.question === "string" && e.question.trim()),
+        loose: entries.filter((e) => !e.question && e.documents && e.documents.length),
+        slots: 0,
+      };
+    }).filter((a) => a.questions.length || a.loose.length);
+
+    if (!areas.length) return [];
+
+    areas.forEach((a) => { a.slots = 1; });
+    let spare = RESEARCH_SLOTS - areas.length;
+    while (spare > 0) {
+      // Only an area with more questions than slots can use another one.
+      const next = areas
+        .filter((a) => a.slots < a.questions.length)
+        .sort((x, y) => (y.questions.length / (y.slots + 1)) - (x.questions.length / (x.slots + 1)))[0];
+      if (!next) break; // nothing left that would fill a slot -- leave it blank
+      next.slots += 1;
+      spare -= 1;
+    }
+
+    // Deal each area's questions across its slots, remainder LAST: four
+    // questions over three slots is 1, 1, 2 -- Greg's CargoSense sketch,
+    // and it reads better than front-loading the crowded column.
+    const columns = [];
+    areas.forEach((a) => {
+      const n = a.questions.length;
+      const base = Math.floor(n / a.slots);
+      const extra = n % a.slots;
+      let at = 0;
+      for (let i = 0; i < a.slots; i++) {
+        const take = base + (i >= a.slots - extra ? 1 : 0);
+        const slice = a.questions.slice(at, at + take);
+        at += take;
+        columns.push({
+          label: a.label, icon: a.icon,
+          // Files filed against the area rather than a question ride in its
+          // last slot, which is where they render today -- after the
+          // questions.
+          entries: slice.concat(i === a.slots - 1 ? a.loose : []),
+        });
+      }
+    });
+    return columns.slice(0, RESEARCH_SLOTS);
+  }
+
   function renderResearchGrid(researchAreas, expandAll) {
-    const data = researchAreas || {};
-    $("research-grid").innerHTML = RESEARCH_AREAS.map(([key, label, icon]) => `
+    const columns = planResearchColumns(researchAreas || {});
+    const cards = columns.map((col) => `
       <div class="research-card">
-        <div class="rc-header"><span>${icon}</span> ${escapeHtml(label)}</div>
-        <div class="rc-body">${renderResearchAreaBody(data[key], expandAll)}</div>
+        <div class="rc-header"><span>${col.icon}</span> ${escapeHtml(col.label)}</div>
+        <div class="rc-body">${renderResearchAreaBody(col.entries, expandAll)}</div>
       </div>
-    `).join("");
+    `);
+    // The leftover slots are left as nothing at all -- no card, no heading,
+    // no border. The grid keeps its four tracks, so the cards that are here
+    // are exactly the width they are on every other dashboard. An empty
+    // LABELLED box is the thing being removed; empty space claims nothing.
+    $("research-grid").innerHTML = cards.join("");
     wireDocLinks($("research-grid"));
   }
 
