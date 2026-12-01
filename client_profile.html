@@ -1284,7 +1284,7 @@
               <div class="listslot" id="slot-competitors"></div>
               <div class="listslot" id="slot-customers"></div>
               <div class="listslot" id="slot-keywords"></div>
-              <div class="listslot" id="slot-other"></div>
+              <div class="listslot" id="slot-companydocs"></div>
             </div>
           </div>
 
@@ -2452,21 +2452,16 @@
       pathColumn: "keyword_list_storage_path", urlColumn: "keyword_list_url",
       textColumn: "keyword_list_text",
     },
-    {
-      // The only slot that has to say what it is before its contents mean
-      // anything -- the name the TL types becomes the slot's heading.
-      //
-      // Greg (12/11/26): "The optional catch all list should have the same
-      // layout as all the others." 189 left this one without a paste box
-      // because he had named three; the catch-all is if anything the
-      // likeliest place for a few names out of an email with no document
-      // behind them. textColumn arrives with 194.
-      key: "other", mount: "slot-other", label: "Other",
-      pathColumn: "other_list_storage_path", urlColumn: "other_list_url",
-      textColumn: "other_list_text",
-      labelColumn: "other_list_label", labelPrompt: "What is this list?",
-      labelPlaceholder: "e.g. Trade shows, Distributors, Patent filings",
-    },
+    // The "Other" slot stood here until 1/12/26. It was one named list --
+    // type what it is, attach one file -- and Greg, looking at CargoSense:
+    // "Cargo Sense has provided us with several files about their business
+    // including this document, case studies and more ... i don't need to
+    // name each document, just be able to upload and add upload for
+    // additional documents." One slot cannot hold several files, and naming
+    // each one is work nobody wants. It is Company Documents below instead,
+    // backed by client_company_documents, with as many rows as the client
+    // sends. The other_list_* columns are untouched and their four files
+    // were copied across (202) -- nothing is read from them any more.
   ];
   let listSlotData = {};
   // The pasted-list columns arrive with 189_list_slot_pasted_text.sql. If this
@@ -2486,6 +2481,171 @@
     }
     listSlotData = res.data || {};
     LIST_SLOTS.forEach(renderListSlot);
+    await loadCompanyDocs(clientId);
+  }
+
+  // ---------- Company Documents (Greg, 1/12/26) ----------
+  // What the client sends about themselves: an overview deck, case studies,
+  // a capability statement. Any number of them, none of which anybody
+  // should have to name. Replaces the single "Other" slot, which held one
+  // file and insisted on a label first.
+  //
+  // Its own table rather than a row in client_content, because the whole
+  // point is that there is no fixed number of them -- and not the documents
+  // table either, which already carries research files, application files
+  // and the client-facing deliverables the CEO's dashboard publishes. A
+  // company's internal background material is one mistake away from that
+  // dashboard if it lives in the same place.
+  let companyDocs = [];
+
+  async function loadCompanyDocs(clientId) {
+    const { data, error } = await sb
+      .from("client_company_documents")
+      .select("id, file_name, display_name, storage_path, url, sort_order, uploaded_at")
+      .eq("client_id", clientId)
+      .order("sort_order", { ascending: true })
+      .order("uploaded_at", { ascending: true });
+    if (error) {
+      const mount = $("slot-companydocs");
+      if (mount) mount.innerHTML = `<div class="listslot-title">Company Documents</div>
+        <div class="listslot-status is-dirty">Couldn't load: ${escapeHtml(error.message)}</div>`;
+      return;
+    }
+    companyDocs = data || [];
+    renderCompanyDocs();
+  }
+
+  function companyDocName(d) {
+    return (d.display_name || "").trim()
+      || (d.file_name || "").trim()
+      || (d.url ? d.url : "Attached file");
+  }
+
+  function renderCompanyDocs() {
+    const mount = $("slot-companydocs");
+    if (!mount) return;
+
+    const rows = companyDocs.length
+      ? companyDocs.map((d) => `
+          <div class="listslot-attached">
+            ${d.storage_path
+              ? `<a href="#" data-cd-open="${d.id}">${escapeHtml(companyDocName(d))}</a>`
+              : `<a href="${escapeHtml(d.url)}" target="_blank" rel="noopener">${escapeHtml(companyDocName(d))}</a>`}
+            <button type="button" class="listslot-x" data-cd-remove="${d.id}">Remove</button>
+          </div>`).join("")
+      : `<div class="listslot-status">Nothing filed yet.</div>`;
+
+    mount.innerHTML = `
+      <div class="listslot-title">Company Documents</div>
+      <div class="field-hint" style="margin:-6px 0 12px;">Anything the client sends about their business &mdash; overviews, case studies, capability statements. Add as many as you like.</div>
+      ${rows}
+      <div class="listslot-actions">
+        <div class="listslot-menu-wrap">
+          <button type="button" class="btn-secondary btn-sm" data-cd-menu>&#43; Add Document &#9662;</button>
+          <div class="listslot-menu hidden">
+            <button type="button" data-cd-upload>Upload files</button>
+            <button type="button" data-cd-linkmode>Paste a link</button>
+          </div>
+        </div>
+      </div>
+      <div class="listslot-linkrow hidden">
+        <input type="url" id="cd-url" placeholder="https://&hellip;" />
+        <button type="button" class="btn-secondary btn-sm" data-cd-link>Save link</button>
+        <button type="button" class="btn-secondary btn-sm" data-cd-linkcancel>Cancel</button>
+      </div>
+      <input type="file" class="hidden" id="cd-picker" multiple />`;
+
+    const menu = mount.querySelector(".listslot-menu");
+    const linkRow = mount.querySelector(".listslot-linkrow");
+    const picker = $("cd-picker");
+    const on = (sel, fn) => mount.querySelectorAll(sel).forEach((el) => el.addEventListener("click", fn));
+
+    picker.addEventListener("change", () => {
+      if (picker.files.length) uploadCompanyDocs(Array.from(picker.files));
+    });
+    on("[data-cd-menu]", (e) => {
+      e.stopPropagation();
+      const wasOpen = !menu.classList.contains("hidden");
+      closeAllListSlotMenus();
+      menu.classList.toggle("hidden", wasOpen);
+    });
+    on("[data-cd-upload]", () => { menu.classList.add("hidden"); picker.click(); });
+    on("[data-cd-linkmode]", () => {
+      menu.classList.add("hidden");
+      linkRow.classList.remove("hidden");
+      $("cd-url").focus();
+    });
+    on("[data-cd-linkcancel]", () => { $("cd-url").value = ""; linkRow.classList.add("hidden"); });
+    on("[data-cd-link]", () => addCompanyDocLink());
+    on("[data-cd-open]", (e) => {
+      e.preventDefault();
+      const d = companyDocs.find((x) => x.id === e.currentTarget.dataset.cdOpen);
+      if (d) openListSlotFile(d.storage_path);
+    });
+    on("[data-cd-remove]", (e) => {
+      const d = companyDocs.find((x) => x.id === e.currentTarget.dataset.cdRemove);
+      if (d) removeCompanyDoc(d);
+    });
+  }
+
+  function nextCompanyDocSort() {
+    return companyDocs.length
+      ? Math.max(...companyDocs.map((d) => Number(d.sort_order) || 0)) + 1 : 1;
+  }
+
+  // Several at once, because "several files about their business" is the
+  // case this exists for. One failure does not take the others down -- each
+  // file is reported on its own and whatever uploaded stays uploaded.
+  async function uploadCompanyDocs(files) {
+    let sort = nextCompanyDocSort();
+    const failed = [];
+    for (const file of files) {
+      const path = `clients/${currentClient.id}/company/${Date.now()}-${sanitizeFilename(file.name)}`;
+      const { error: upErr } = await sb.storage.from("client-documents").upload(path, file);
+      if (upErr) { failed.push(`${file.name}: ${upErr.message}`); continue; }
+      const { error } = await sb.from("client_company_documents").insert({
+        client_id: currentClient.id,
+        file_name: file.name,
+        storage_path: path,
+        sort_order: sort++,
+        uploaded_by: currentUser ? currentUser.id : null,
+      });
+      if (error) {
+        failed.push(`${file.name}: ${error.message}`);
+        await sb.storage.from("client-documents").remove([path]);
+      }
+    }
+    await loadCompanyDocs(currentClient.id);
+    if (failed.length) showBanner("Couldn't add " + failed.join("; "), "error");
+    else showBanner(files.length === 1 ? "Document added." : `${files.length} documents added.`, "success");
+  }
+
+  async function addCompanyDocLink() {
+    const input = $("cd-url");
+    const url = (input.value || "").trim();
+    if (!url) { showBanner("Paste a link first, or upload a file instead.", "error"); return; }
+    const { error } = await sb.from("client_company_documents").insert({
+      client_id: currentClient.id,
+      url,
+      sort_order: nextCompanyDocSort(),
+      uploaded_by: currentUser ? currentUser.id : null,
+    });
+    if (error) { showBanner("Couldn't save link: " + error.message, "error"); return; }
+    await loadCompanyDocs(currentClient.id);
+    showBanner("Link added.", "success");
+  }
+
+  async function removeCompanyDoc(d) {
+    if (!confirm(`Remove ${companyDocName(d)}?\n\nThis cannot be undone.`)) return;
+    // egWrite, because row-level security answers a refused DELETE with 204
+    // and an empty body -- a bare call would report a removal that never
+    // happened and the row would be back on the next load.
+    const { error } = await egWrite(
+      sb.from("client_company_documents").delete().eq("id", d.id));
+    if (error) { showBanner("Couldn't remove: " + error.message, "error"); return; }
+    if (d.storage_path) await sb.storage.from("client-documents").remove([d.storage_path]);
+    await loadCompanyDocs(currentClient.id);
+    showBanner("Document removed.", "success");
   }
 
   function listSlotName(slot) {
