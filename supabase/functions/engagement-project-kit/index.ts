@@ -347,6 +347,7 @@ type Ctx = {
   controlling: any;
   contacts: any[];
   team: any[];
+  companyDocs: any[];
   docs: any[];
   callerId: string;
   callerName: string;
@@ -363,7 +364,7 @@ function questionHeading(q: any): string {
 }
 
 function buildBrief(ctx: Ctx): Block[] {
-  const { client, content, application: app, program, questions, controlling, contacts, team, docs } = ctx;
+  const { client, content, application: app, program, questions, controlling, contacts, team, companyDocs, docs } = ctx;
   const b: Block[] = [];
 
   b.push({ t: "h1", text: `${client.name} - Engagement Brief` });
@@ -523,20 +524,47 @@ function buildBrief(ctx: Ctx): Block[] {
   }
 
   // ---- lists -------------------------------------------------------------
+  // Greg (1/12/26): "make sure that the Project Kit export contains
+  // information on the company info file and lists."
+  //
+  // A list arrives three ways and only two of them used to reach the brief.
+  // A file is packed, a link is named -- and a list TYPED INTO THE PASTE BOX
+  // was read by nobody, which is the worst of the three, because there is no
+  // file to notice missing. It is the list itself, so it goes in whole.
   const listRows: string[] = [];
   const addList = (label: string, path: unknown, url: unknown) => {
     if (path) listRows.push(`${label}: in this kit, under files/`);
     else if (url) listRows.push(`${label}: ${url}`);
   };
+  const pastedLists: { label: string; text: string }[] = [];
+  const addPasted = (label: string, text: unknown) => {
+    const t = typeof text === "string" ? text.trim() : "";
+    if (t) pastedLists.push({ label, text: t });
+  };
   if (content) {
     addList("Competitors", content.competitor_list_storage_path, content.competitor_list_url);
     addList("Top Customers", content.customer_list_storage_path, content.customer_list_url);
     addList("Keywords", content.keyword_list_storage_path, content.keyword_list_url);
-    addList((content.other_list_label || "Other").trim(), content.other_list_storage_path, content.other_list_url);
+    addPasted("Competitors", content.competitor_list_text);
+    addPasted("Top Customers", content.customer_list_text);
+    addPasted("Keywords", content.keyword_list_text);
+  }
+  // Company Documents replaced the single "Other" slot on 1/12/26 (202).
+  // Whatever the client sent about their own business -- an overview, case
+  // studies, a capability statement -- with the files packed and the links
+  // named, same rule as the lists above.
+  for (const d of companyDocs || []) {
+    const label = (d.display_name || d.file_name || "Company document").trim();
+    if (d.storage_path) listRows.push(`${label}: in this kit, under files/company`);
+    else if (d.url) listRows.push(`${label}: ${d.url}`);
   }
   if (listRows.length) {
-    b.push({ t: "h2", text: "Lists" });
+    b.push({ t: "h2", text: "Company lists and documents" });
     b.push({ t: "bullets", items: listRows });
+  }
+  for (const p of pastedLists) {
+    b.push({ t: "h3", text: `${p.label} (typed in)` });
+    b.push({ t: "bullets", items: p.text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) });
   }
 
   // ---- people --------------------------------------------------------------
@@ -679,7 +707,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "The Project Kit is still being tested. Ask Greg if you'd like it turned on." }, 403);
     }
 
-    const [clientRes, contentRes, appRes, questionRes, controllingRes, contactRes, teamRes, docRes] = await Promise.all([
+    const [clientRes, contentRes, appRes, questionRes, controllingRes, contactRes, teamRes, docRes, companyDocRes] = await Promise.all([
       admin.from("clients").select("*").eq("id", clientId).single(),
       admin.from("client_content").select("*").eq("client_id", clientId).maybeSingle(),
       admin.from("client_applications").select("*").eq("client_id", clientId).maybeSingle(),
@@ -691,6 +719,8 @@ Deno.serve(async (req: Request) => {
       admin.from("client_contacts").select("*").eq("client_id", clientId),
       admin.from("client_assignments").select("user_id, specialty_type, slot_number, is_team_lead").eq("client_id", clientId),
       admin.from("documents").select("*").eq("client_id", clientId).order("sort_order", { ascending: true }),
+      admin.from("client_company_documents").select("*").eq("client_id", clientId)
+        .order("sort_order", { ascending: true }).order("uploaded_at", { ascending: true }),
     ]);
 
     if (clientRes.error || !clientRes.data) return jsonResponse({ error: "Engagement not found." }, 404);
@@ -746,6 +776,7 @@ Deno.serve(async (req: Request) => {
       controlling: controllingRes.data,
       contacts: contactRes.data || [],
       team,
+      companyDocs: companyDocRes.data || [],
       docs: [],
       callerId: caller.id,
       callerName: caller.full_name || "the specialist",
@@ -770,7 +801,16 @@ Deno.serve(async (req: Request) => {
       addPath(content.competitor_list_storage_path, "Competitors list", "files/lists", "competitors");
       addPath(content.customer_list_storage_path, "Top Customers list", "files/lists", "top-customers");
       addPath(content.keyword_list_storage_path, "Keywords list", "files/lists", "keywords");
-      addPath(content.other_list_storage_path, `${(content.other_list_label || "Other").trim()} list`, "files/lists", "other");
+    }
+    // What the client sent about their own business. Its own folder rather
+    // than files/lists: these are documents, not lists, and after 202 there
+    // can be any number of them. The old single other_list_storage_path is
+    // no longer read -- its four files were copied into this table, so
+    // reading both would pack each of them twice.
+    for (const d of companyDocRes.data || []) {
+      if (!d.storage_path) continue;
+      addPath(d.storage_path, (d.display_name || d.file_name || "Company document").trim(),
+              "files/company", d.file_name);
     }
     for (const d of docRes.data || []) {
       if (!d.storage_path) continue;
