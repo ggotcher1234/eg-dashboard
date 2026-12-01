@@ -348,6 +348,7 @@ type Ctx = {
   contacts: any[];
   team: any[];
   companyDocs: any[];
+  methodDocs: any[];
   docs: any[];
   callerId: string;
   callerName: string;
@@ -364,7 +365,7 @@ function questionHeading(q: any): string {
 }
 
 function buildBrief(ctx: Ctx): Block[] {
-  const { client, content, application: app, program, questions, controlling, contacts, team, companyDocs, docs } = ctx;
+  const { client, content, application: app, program, questions, controlling, contacts, team, companyDocs, methodDocs, docs } = ctx;
   const b: Block[] = [];
 
   b.push({ t: "h1", text: `${client.name} - Engagement Brief` });
@@ -567,6 +568,37 @@ function buildBrief(ctx: Ctx): Block[] {
     b.push({ t: "bullets", items: p.text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) });
   }
 
+  // ---- the method ---------------------------------------------------------
+  // Greg (1/12/26), asked whether an assistant already knows this material:
+  // "these are the basic documents we use but they are too much information
+  // for most CEO's so they are not all in the vault but they should be
+  // considered for each engagement project kit."
+  //
+  // It does not know it, and that is the dangerous part. "Sales Window" is
+  // a four-step model -- motivation, investigation, evaluation, selection --
+  // with the whole method turning on intercepting buyers at the
+  // investigation step. An assistant asked about it cold reaches for
+  // trigger-event selling instead: close enough to sound right, wrong
+  // enough to produce the wrong deliverable, and nobody catches it because
+  // it reads well. So the papers travel with every kit.
+  if (methodDocs.length) {
+    b.push({ t: "h2", text: "How Economic Gardening approaches sales and marketing" });
+    b.push({
+      t: "p",
+      text: "These are NCEG's own papers and they are in this kit. Read them before answering anything "
+        + "about markets, prospects or marketing for this client -- the method is specific and it is not "
+        + "what general marketing advice would tell you. Sales windows, signals of change, intercept "
+        + "marketing, commodity traps and core strategy all have particular meanings here.",
+    });
+    b.push({
+      t: "bullets",
+      items: methodDocs.map((d: any) => {
+        const title = (d.title || "Method paper").trim();
+        return d.storage_path ? `${title}: in this kit, under files/method` : `${title}: ${d.url}`;
+      }),
+    });
+  }
+
   // ---- people --------------------------------------------------------------
   if (contacts.length) {
     b.push({ t: "h2", text: "Company contacts" });
@@ -707,7 +739,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "The Project Kit is still being tested. Ask Greg if you'd like it turned on." }, 403);
     }
 
-    const [clientRes, contentRes, appRes, questionRes, controllingRes, contactRes, teamRes, docRes, companyDocRes] = await Promise.all([
+    const [clientRes, contentRes, appRes, questionRes, controllingRes, contactRes, teamRes, docRes, companyDocRes, methodRes] = await Promise.all([
       admin.from("clients").select("*").eq("id", clientId).single(),
       admin.from("client_content").select("*").eq("client_id", clientId).maybeSingle(),
       admin.from("client_applications").select("*").eq("client_id", clientId).maybeSingle(),
@@ -721,6 +753,12 @@ Deno.serve(async (req: Request) => {
       admin.from("documents").select("*").eq("client_id", clientId).order("sort_order", { ascending: true }),
       admin.from("client_company_documents").select("*").eq("client_id", clientId)
         .order("sort_order", { ascending: true }).order("uploaded_at", { ascending: true }),
+      // The EG method papers (203). Flagged on the same Resource Templates
+      // list the client vault is built from, so Chris maintains both in one
+      // place and a revised paper reaches every kit built after it with no
+      // change here.
+      admin.from("resource_vault_templates").select("title, storage_path, url, sort_order")
+        .eq("in_project_kit", true).order("sort_order", { ascending: true }),
     ]);
 
     if (clientRes.error || !clientRes.data) return jsonResponse({ error: "Engagement not found." }, 404);
@@ -777,6 +815,7 @@ Deno.serve(async (req: Request) => {
       contacts: contactRes.data || [],
       team,
       companyDocs: companyDocRes.data || [],
+      methodDocs: (methodRes.data || []),
       docs: [],
       callerId: caller.id,
       callerName: caller.full_name || "the specialist",
@@ -811,6 +850,14 @@ Deno.serve(async (req: Request) => {
       if (!d.storage_path) continue;
       addPath(d.storage_path, (d.display_name || d.file_name || "Company document").trim(),
               "files/company", d.file_name);
+    }
+    // NCEG's own method papers, the same for every engagement. Their own
+    // folder because they are not about this client -- a specialist
+    // skimming the zip should see at a glance which files are the
+    // engagement and which are the method.
+    for (const d of methodRes.data || []) {
+      if (!d.storage_path) continue;
+      addPath(d.storage_path, `EG method - ${(d.title || "paper").trim()}`, "files/method");
     }
     for (const d of docRes.data || []) {
       if (!d.storage_path) continue;

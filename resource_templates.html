@@ -250,6 +250,15 @@
      can fall out of step with the pointer. */
   .tpl-row.drop-above { box-shadow: inset 0 2px 0 0 var(--navy-light); }
   .tpl-row.drop-below { box-shadow: inset 0 -2px 0 0 var(--navy-light); }
+  /* Where a document goes (203). Two audiences, one list: a CEO's Resource
+     Vault and the specialist's Project Kit. Most documents are one or the
+     other; Intercept Marketing and Signals of Change are both. */
+  .tpl-where { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+  .tpl-where label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px;
+                     color: var(--text); font-weight: 600; cursor: pointer; text-transform: none;
+                     letter-spacing: 0; }
+  .tpl-where input { margin: 0; }
+  .tpl-where .tpl-where-warn { font-size: 12px; color: var(--danger); font-weight: 600; }
   .tpl-fields { display: flex; gap: 16px; flex-wrap: wrap; flex: 1; }
   .tpl-fields .field { flex: 1; min-width: 160px; margin-bottom: 0; }
   .field label { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: var(--muted); margin-bottom: 5px; }
@@ -516,6 +525,16 @@
         <div class="field">
           <label for="add-url">…or a link (optional)</label>
           <input type="url" id="add-url" placeholder="https://…" />
+        </div>
+        <div class="field">
+          <label>Where it goes</label>
+          <div class="tpl-where">
+            <label><input type="checkbox" id="add-in-vault" checked /> Client's Resource Vault</label>
+            <label><input type="checkbox" id="add-in-kit" /> Project Kit</label>
+          </div>
+          <div class="field-hint">The Vault is what the CEO sees on their dashboard. The Project Kit is
+            the zip a specialist drops into an AI project — the place for the EG method papers that
+            are too much for a CEO.</div>
         </div>
         <button type="submit" class="btn-primary btn-sm">+ Add Resource</button>
       </form>
@@ -1000,12 +1019,41 @@
           </div>
         </div>
         <div class="tpl-actions">
+          <div class="tpl-where">
+            <label><input type="checkbox" class="tpl-where-box" data-id="${t.id}" data-field="in_client_vault" ${t.in_client_vault ? "checked" : ""} /> Vault</label>
+            <label><input type="checkbox" class="tpl-where-box" data-id="${t.id}" data-field="in_project_kit" ${t.in_project_kit ? "checked" : ""} /> Kit</label>
+            ${!t.in_client_vault && !t.in_project_kit ? `<span class="tpl-where-warn">Goes nowhere</span>` : ""}
+          </div>
           <button type="button" class="btn-danger btn-sm" data-delete="${t.id}">Delete</button>
         </div>
       </div>
     `).join("");
 
     wireTemplateDragHandlers(list);
+
+    // Where a document goes. Saved on the spot, like every other field on
+    // this page -- and re-rendered afterwards so the "Goes nowhere" warning
+    // appears and clears as the boxes are ticked.
+    list.querySelectorAll(".tpl-where-box").forEach((box) => {
+      box.addEventListener("change", async () => {
+        const id = box.dataset.id;
+        const fieldName = box.dataset.field;
+        const value = box.checked;
+        const { error } = await egWrite(
+          sb.from("resource_vault_templates").update({ [fieldName]: value }).eq("id", id));
+        if (error) { showBanner("Couldn't save: " + error.message, "error"); box.checked = !value; return; }
+        const row = templates.find((t) => t.id === id);
+        if (row) row[fieldName] = value;
+        // Unticking the Vault box does NOT pull the document out of the
+        // vaults of engagements that already have it -- those are their own
+        // rows, and an engagement's vault is the Team Lead's to edit. It
+        // only changes what a NEW engagement is seeded with.
+        showBanner(fieldName === "in_client_vault"
+          ? (value ? "Added to the Resource Vault for new engagements." : "Removed from the Resource Vault for new engagements \u2014 engagements that already have it keep it.")
+          : (value ? "Now travels in the Project Kit." : "No longer travels in the Project Kit."), "success");
+        renderTemplates();
+      });
+    });
 
     list.querySelectorAll(".tpl-input").forEach((inp) => {
       const original = inp.value;
@@ -1126,10 +1174,14 @@
       storage_path: storagePath,
       url: url || null,
       sort_order: sortOrder,
+      in_client_vault: $("add-in-vault").checked,
+      in_project_kit: $("add-in-kit").checked,
     });
     if (error) { showBanner("Couldn't add resource: " + error.message, "error"); return; }
     $("add-form").reset();
-    showBanner("Resource added — now shows for every client.", "success");
+    $("add-in-vault").checked = true;
+    $("add-in-kit").checked = false;
+    showBanner("Resource added.", "success");
     await loadTemplates();
   });
 </script>
