@@ -870,12 +870,42 @@ Deno.serve(async (req: Request) => {
     const skipped: string[] = [];
     const usedNames = new Set<string>();
 
+    // SIZE CAPS, and they are not tidiness -- without them the kit dies.
+    //
+    // CargoSense (1/12/26) returned WORKER_RESOURCE_LIMIT and no zip at all.
+    // Its Discovery Call Notes slot holds a 31.7MB .m4a recording of the
+    // call; everything else on the engagement came to 1.4MB. An Edge
+    // Function gets ~150MB, and JSZip holds every file in memory as bytes,
+    // then holds the DEFLATE output alongside it -- so one large file is
+    // enough to take the whole kit down, and the specialist gets "Couldn't
+    // build the kit" with nothing to act on.
+    //
+    // A recording is also the one thing in here no assistant can read from
+    // a project's files, so leaving it out costs nothing and the brief says
+    // where to find it. The total cap is for the other shape of the same
+    // problem: a dozen medium files nobody would call large.
+    const MAX_FILE_BYTES = 10 * 1024 * 1024;
+    const MAX_TOTAL_BYTES = 40 * 1024 * 1024;
+    const asMb = (n: number) => (n / 1048576).toFixed(1) + " MB";
+    let packedBytes = 0;
+
     // One download at a time rather than Promise.all: a kit with twenty
     // research documents should not open twenty concurrent reads against
     // storage, and the whole thing still finishes in seconds.
     for (const item of pending) {
       const { data: blob, error } = await admin.storage.from("client-documents").download(item.path);
       if (error || !blob) { skipped.push(`${item.label} (couldn't be read from storage)`); continue; }
+      // Checked before the ArrayBuffer, so an oversized file is never copied
+      // a second time just to find out it is oversized.
+      if (blob.size > MAX_FILE_BYTES) {
+        skipped.push(`${item.label} - ${asMb(blob.size)}, too large for the kit. Open it from the dashboard.`);
+        continue;
+      }
+      if (packedBytes + blob.size > MAX_TOTAL_BYTES) {
+        skipped.push(`${item.label} - ${asMb(blob.size)}, and the kit was already full. Open it from the dashboard.`);
+        continue;
+      }
+      packedBytes += blob.size;
       let name = displayFileName(item.path, item.fallback);
       let full = `${item.folder}/${name}`;
       // Two uploads can share a name; the zip must not lose one of them.
