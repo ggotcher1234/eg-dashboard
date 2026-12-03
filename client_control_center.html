@@ -721,6 +721,8 @@
   .tw-log-date { padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px;
                  background: #f4f6f8; color: var(--text); font-size: 14px; font-weight: 600; }
   .tw-log-date-note { margin-top: 5px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .tw-log-date-input { width: 100%; padding: 9px 11px; border: 1px solid var(--border);
+    border-radius: 6px; font: inherit; color: var(--navy); background: #fff; }
   .modal { background: #fff; border-radius: 10px; width: 400px; max-width: 92vw; padding: 26px; box-shadow: 0 12px 32px rgba(0,0,0,0.18); max-height: 88vh; overflow-y: auto; }
   .modal h3 { margin: 0 0 10px; font-size: 16.5px; color: var(--navy); }
   .modal p { font-size: 13.5px; color: var(--muted); }
@@ -1442,10 +1444,22 @@
            hours on oct 1st, they cannot be paid for those until Dec."
            The picker is gone: the entry is stamped with the day it is
            logged, and the line below says what that means for payment so
-           nobody has to be told twice. -->
+           nobody has to be told twice.
+
+           ONE EXCEPTION, Greg (3/12/26): "no specialists don't get to pick
+           dates. they can edit hours for the day of initial entry only. only
+           rita can change dates." An Admin gets the picker back, because
+           #110 is about an EG member dating their own work and Rita is not
+           doing that -- she is transcribing Podio history into months that
+           have already happened. She could do it anyway, in two steps, by
+           logging the entry and then correcting its date on the row
+           (admin_correct_time_entry, 166); this is the same power in one
+           step. Everyone else still gets today, not editable, exactly as
+           #110 settled. -->
       <div class="field">
         <label>Date recorded</label>
         <div class="tw-log-date" id="tw-log-hours-date"></div>
+        <input type="date" class="tw-log-date-input hidden" id="tw-log-hours-date-input" />
         <div class="tw-log-date-note" id="tw-log-hours-month"></div>
       </div>
       <div class="field-error" id="tw-log-hours-error"></div>
@@ -4459,6 +4473,17 @@
     const next = m === 12 ? [y + 1, 1] : [y, m + 1];
     return { worked: monthName(y, m), invoiced: monthName(next[0], next[1]) };
   }
+  // Writes both halves of the Date recorded field for one date: the long
+  // stamped line a specialist reads, and the payment note under it.
+  function setLogDateNote(iso) {
+    const [yy, mm, dd] = String(iso).split("-").map(Number);
+    if (!yy || !mm || !dd) return;
+    $("tw-log-hours-date").textContent =
+      new Date(yy, mm - 1, dd).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+    const months = paymentMonthFor(iso);
+    $("tw-log-hours-month").textContent =
+      `Recorded against ${months.worked}. ${months.worked} hours are invoiced once the month closes and paid in ${months.invoiced}.`;
+  }
   let pendingLogAssignmentId = null;
   function openLogHours(assignmentId) {
     const r = currentAssignments.find((x) => x.id === assignmentId);
@@ -4473,14 +4498,24 @@
       ? `Logging hours for ${userLabel(person)} on ${label}.`
       : `Logging your hours on ${label}.`;
     const today = todayLocalIso();
-    const [yy, mm, dd] = today.split("-").map(Number);
-    $("tw-log-hours-date").textContent =
-      new Date(yy, mm - 1, dd).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-    const months = paymentMonthFor(today);
-    $("tw-log-hours-month").textContent =
-      `Recorded against ${months.worked}. ${months.worked} hours are invoiced once the month closes and paid in ${months.invoiced}.`;
+    // An Admin picks the date; everybody else reads it. Both paths end up
+    // writing the same note, because the thing that actually matters -- which
+    // month these hours get paid in -- has to be on screen either way.
+    const picker = $("tw-log-hours-date-input");
+    const stamped = $("tw-log-hours-date");
+    picker.classList.toggle("hidden", !isSuperAdmin);
+    stamped.classList.toggle("hidden", isSuperAdmin);
+    picker.value = today;
+    picker.max = today;
+    setLogDateNote(today);
     $("tw-log-hours-overlay").classList.add("open");
   }
+  $("tw-log-hours-date-input").addEventListener("change", (e) => {
+    // Backdating to October should say "paid in November" before it is saved,
+    // not after. Rita is transcribing months at a time and this line is the
+    // only check that she is in the right one.
+    if (e.target.value) setLogDateNote(e.target.value);
+  });
   $("tw-log-hours-cancel").addEventListener("click", () => { $("tw-log-hours-overlay").classList.remove("open"); pendingLogAssignmentId = null; });
   $("tw-log-hours-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -4495,9 +4530,18 @@
       assignment_id: pendingLogAssignmentId,
       consultant_id: r.user_id,
       hours: Number($("tw-log-hours-amount").value),
-      // Read again at submit, not from the screen: a modal left open past
-      // midnight -- or past a month end -- must not file yesterday's date.
-      entry_date: todayLocalIso(),
+      // For everyone but an Admin this is read again at submit rather than
+      // taken from the screen: a modal left open past midnight -- or past a
+      // month end -- must not file yesterday's date. An Admin's chosen date
+      // is the whole point, so it is taken as typed, clamped to today,
+      // because hours cannot have been worked in the future.
+      entry_date: (() => {
+        const today = todayLocalIso();
+        if (!isSuperAdmin) return today;
+        const picked = $("tw-log-hours-date-input").value;
+        if (!picked) return today;
+        return picked > today ? today : picked;
+      })(),
       // Note field removed 9/18/26 (Chris/Rita: "reduce data entry"). Zero of
       // the entries logged so far carried one. The column stays -- billing
       // history still shows a note where one exists -- it just is not asked
