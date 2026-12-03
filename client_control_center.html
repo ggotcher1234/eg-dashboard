@@ -767,6 +767,7 @@
                              font-size: 12px; font-family: inherit; }
   .history-edit-form input[type="date"] { width: 140px; }
   .history-edit-form input[type="number"] { width: 72px; }
+  .history-self-date { font-size: 12.5px; color: var(--muted); }
   .history-edit-error { color: var(--danger); font-size: 11.5px; padding: 3px 0 0 4px; }
 
   /* ---------- Top nav + Ask AI ---------- */
@@ -4439,6 +4440,16 @@
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
+  // Eastern, NOT the viewer's clock. correct_own_time_entry (204) decides
+  // "logged today" in America/New_York, so the button has to ask the same
+  // question -- otherwise a specialist in Phoenix at 10pm sees an Edit button
+  // that the database has already stopped honouring. en-CA for the ISO shape.
+  function etDateIso(value) {
+    return new Date(value).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  }
+  function loggedTodayEt(entry) {
+    return !!entry.created_at && etDateIso(entry.created_at) === etDateIso(new Date());
+  }
   // The month the entry lands in, and the month it is therefore paid in:
   // a month's hours are invoiced after that month closes, and paid the
   // month after that.
@@ -4545,6 +4556,9 @@
           <span class="history-entry-main">
             ${e.entry_date} — ${e.hours} hrs
             ${isSuperAdmin ? `<button type="button" class="history-edit-btn" data-edit-entry="${e.id}">Correct</button>` : ""}
+            ${!isSuperAdmin && e.consultant_id === currentUser.id && loggedTodayEt(e)
+                ? `<button type="button" class="history-edit-btn" data-self-entry="${e.id}" title="Fix the figure you just logged \u2014 today only">Edit</button>`
+                : ""}
             ${isSuperAdmin ? (billedInvoiceFor(e)
                 ? `<span class="history-billed" title="On invoice ${escapeHtml(billedInvoiceFor(e))} \u2014 void that invoice to change these hours">Billed</span>`
                 : `<button type="button" class="history-edit-btn history-del-btn" data-remove-entry="${e.id}">Remove</button>`) : ""}
@@ -4646,6 +4660,48 @@
         if (e) removeHistoryEntry(e, assignmentId);
       });
     });
+    $("tw-history-list").querySelectorAll("[data-self-entry]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const e = entriesById[btn.dataset.selfEntry];
+        if (!e) return;
+        const wrap = btn.closest(".history-entry-wrap");
+        wrap.innerHTML = `
+          <div class="history-edit-form">
+            <span class="history-self-date">${escapeHtml(e.entry_date)}</span>
+            <input type="number" id="he-hours-${e.id}" min="0.25" step="0.25" value="${e.hours}" />
+            <span style="font-size:12px;color:var(--muted);">hrs</span>
+            <button type="button" class="btn-primary history-edit-btn" data-save-self="${e.id}">Save</button>
+            <button type="button" class="history-edit-btn" data-cancel-self="${e.id}">Cancel</button>
+          </div>
+          <div class="history-edit-error hidden" id="he-error-${e.id}"></div>`;
+
+        wrap.querySelector("[data-cancel-self]").addEventListener("click", () => openHistory(assignmentId));
+
+        wrap.querySelector("[data-save-self]").addEventListener("click", async (ev) => {
+          const save = ev.currentTarget;
+          const err = $(`he-error-${e.id}`);
+          err.classList.add("hidden");
+          save.disabled = true;
+          save.textContent = "Saving…";
+          const { error } = await sb.rpc("correct_own_time_entry", {
+            p_entry_id: e.id,
+            p_hours: Number($(`he-hours-${e.id}`).value),
+          });
+          if (error) {
+            // The day may have turned over while the pane sat open, and the
+            // refusal explains itself better than a guess would.
+            err.textContent = error.message;
+            err.classList.remove("hidden");
+            save.disabled = false;
+            save.textContent = "Save";
+            return;
+          }
+          showBanner("Hours updated.", "success");
+          await openHistory(assignmentId);
+          await reloadTeam();
+        });
+      });
+    });
     $("tw-history-list").querySelectorAll("[data-edit-entry]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const e = entriesById[btn.dataset.editEntry];
@@ -4714,7 +4770,11 @@
     try {
       [{ data: entries, error }] = await Promise.all([
         sb.from("time_entries")
-          .select("id, hours, entry_date, note, created_at, corrected_at, corrected_by, original_entry_date, original_hours")
+          .select("id, hours, entry_date, note, created_at, corrected_at, corrected_by, original_entry_date, original_hours, consultant_id")
+          // consultant_id is what decides whose entry this is, and the
+          // self-Edit button is nothing without it -- left out of this
+          // select, e.consultant_id reads undefined, the condition never
+          // matches and the button simply never appears.
           .eq("assignment_id", assignmentId),
         loadBilledInvoices(),
       ]);
