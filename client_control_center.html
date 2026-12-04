@@ -4461,8 +4461,13 @@
   function etDateIso(value) {
     return new Date(value).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   }
-  function loggedTodayEt(entry) {
-    return !!entry.created_at && etDateIso(entry.created_at) === etDateIso(new Date());
+  // The entry's OWN month, not the month it was logged in. For a specialist
+  // those are the same -- their entry is stamped with the day they log it
+  // (#110) -- but entry_date is what billing reads, and a lock about "that
+  // month" should be measured the way the invoice measures it. Eastern on
+  // both sides, matching 205.
+  function inCurrentMonthEt(ymd) {
+    return !!ymd && String(ymd).slice(0, 7) === etDateIso(new Date()).slice(0, 7);
   }
   // The month the entry lands in, and the month it is therefore paid in:
   // a month's hours are invoiced after that month closes, and paid the
@@ -4587,6 +4592,12 @@
   // visible rather than silent -- a specialist whose total moves should be
   // able to see why, and an invoice query months later should be answerable.
   function historyEntryHtml(e) {
+    // Chris to the team (4/12/26): "Anything in the current month will be
+    // fully editable... You will only be able to change your own records."
+    // An Admin keeps Correct and Remove on every row, any month.
+    const mineAndOpen = !isSuperAdmin
+      && e.consultant_id === currentUser.id
+      && inCurrentMonthEt(e.entry_date);
     const wasCorrected = !!e.corrected_at;
     const corrector = wasCorrected ? usersById()[e.corrected_by] : null;
     const wasLine = wasCorrected
@@ -4600,9 +4611,8 @@
           <span class="history-entry-main">
             ${e.entry_date} — ${e.hours} hrs
             ${isSuperAdmin ? `<button type="button" class="history-edit-btn" data-edit-entry="${e.id}">Correct</button>` : ""}
-            ${!isSuperAdmin && e.consultant_id === currentUser.id && loggedTodayEt(e)
-                ? `<button type="button" class="history-edit-btn" data-self-entry="${e.id}" title="Fix the figure you just logged \u2014 today only">Edit</button>`
-                : ""}
+            ${mineAndOpen ? `<button type="button" class="history-edit-btn" data-self-entry="${e.id}" title="Change these hours \u2014 until this month closes">Edit</button>` : ""}
+            ${mineAndOpen ? `<button type="button" class="history-edit-btn history-del-btn" data-self-remove="${e.id}" title="Take this entry off \u2014 until this month closes">Remove</button>` : ""}
             ${isSuperAdmin ? (billedInvoiceFor(e)
                 ? `<span class="history-billed" title="On invoice ${escapeHtml(billedInvoiceFor(e))} \u2014 void that invoice to change these hours">Billed</span>`
                 : `<button type="button" class="history-edit-btn history-del-btn" data-remove-entry="${e.id}">Remove</button>`) : ""}
@@ -4702,6 +4712,20 @@
       btn.addEventListener("click", () => {
         const e = entriesById[btn.dataset.removeEntry];
         if (e) removeHistoryEntry(e, assignmentId);
+      });
+    });
+    $("tw-history-list").querySelectorAll("[data-self-remove]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const e = entriesById[btn.dataset.selfRemove];
+        if (!e) return;
+        const what = `${e.entry_date} \u2014 ${e.hours} hrs` + (e.note ? ` (${e.note})` : "");
+        if (!confirm(`Remove this time entry?\n\n${what}\n\nThis cannot be undone.`)) return;
+        const { error } = await sb.rpc("delete_own_time_entry", { p_entry_id: e.id });
+        if (error) { showBanner("Couldn't remove that entry: " + error.message, "error"); return; }
+        showBanner(`Removed ${what}.`, "success");
+        // Both views move: the pane being read, and the Used column behind it.
+        await openHistory(assignmentId);
+        await reloadTeam();
       });
     });
     $("tw-history-list").querySelectorAll("[data-self-entry]").forEach((btn) => {
