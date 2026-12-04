@@ -219,3 +219,28 @@ begin
        || 'using (is_super_admin()) with check (is_super_admin())';
 end
 $mig$;
+
+-- ---------------------------------------------------------------- part 4
+-- Added 4/12/26 after Greg tried the buttons as a specialist and said what
+-- he actually wanted: "when i click on 16 hours, NO BOX pops up. i can just
+-- edit my hours to whatever i want. the tracking is not shown to me. i'm
+-- just changing my hours." Podio's behaviour, in other words -- the number
+-- in the table IS the control.
+--
+-- set_own_month_hours takes a target for THIS MONTH and makes the figures
+-- agree with it. Greg, on the one real constraint: "of course i can't change
+-- previous month hours. but if i have remaining hours i can add them and if
+-- i make a mistake and add the wrong amount i can correct it to the right
+-- amount without a popup box." So one field does both jobs.
+--
+-- It works in deltas rather than wiping the month and writing one row:
+--   target above the current total -> one new entry for the difference,
+--   target below it               -> walk this month's entries newest first,
+--                                    trimming until the difference is gone.
+-- Which means a correction five minutes after logging removes what was just
+-- typed, while hours logged across three different days keep their days.
+-- Greg, when the day looked disposable: "that doesn't mean it isn't good
+-- practice to capture the full date."
+--
+-- The audit row records the month's before and after rather than each
+-- individual trim, because the thing a person did was set a figure.

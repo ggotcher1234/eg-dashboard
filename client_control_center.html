@@ -655,6 +655,9 @@
     text-decoration-color: rgba(31, 74, 117, 0.45);
   }
   .spent-link { font-weight: 700; }
+  .spent-input { width: 68px; padding: 3px 6px; border: 1px solid var(--navy); border-radius: 5px;
+    font: inherit; font-weight: 700; text-align: right; color: var(--navy); background: #fff; }
+  .spent-month { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
   .spent-link:hover, .spent-link:focus-visible,
   .area-link:hover, .area-link:focus-visible {
     color: var(--navy);
@@ -3321,17 +3324,26 @@
     // Team & Hours showed "Not assigned / 8" with no way to find out whose 8.
     // Now the row can say so.
     let loggersByAssignment = {};
+    let myMonthByAssignment = {};
     const ids = rows.map((r) => r.id);
     if (ids.length) {
-      const { data: entries, error: tErr } = await sb.from("time_entries").select("assignment_id, consultant_id, hours").in("assignment_id", ids);
+      const { data: entries, error: tErr } = await sb.from("time_entries").select("assignment_id, consultant_id, hours, entry_date").in("assignment_id", ids);
+      // Spent Hours is the all-time total and always has been. What a person
+      // can EDIT is only this month's share of it, so the row carries both:
+      // the total it shows, and the figure the inline editor opens with.
+      const thisMonth = etDateIso(new Date()).slice(0, 7);
       if (!tErr) for (const e of entries) {
         hoursByAssignment[e.assignment_id] = (hoursByAssignment[e.assignment_id] || 0) + Number(e.hours);
+        if (e.consultant_id === currentUser.id && String(e.entry_date).slice(0, 7) === thisMonth) {
+          myMonthByAssignment[e.assignment_id] = (myMonthByAssignment[e.assignment_id] || 0) + Number(e.hours);
+        }
         if (e.consultant_id) (loggersByAssignment[e.assignment_id] ||= new Set()).add(e.consultant_id);
       }
     }
     currentAssignments = rows.map((r) => ({
       ...r,
       hoursSpent: isSunkCostSpecialty(r.specialty_type, activeClient) ? Number(r.hours_allotted) : (hoursByAssignment[r.id] || 0),
+      myMonthHours: myMonthByAssignment[r.id] || 0,
       loggedBy: [...(loggersByAssignment[r.id] || [])],
     }));
     isTeamLeadHere = isTeamLeadHere || (currentUser.role !== "consultant"
@@ -3512,7 +3524,18 @@
       // That number used to open billing history, so history moved onto the
       // work-area name -- the two jobs stay one click each, on the cell each
       // one belongs to.
-      const usedDisplay = canLogHours
+      // Greg (4/12/26): "when i click on 16 hours, NO BOX pops up. i can just
+      // edit my hours to whatever i want. the tracking is not shown to me."
+      // So for the person whose row it is, the number IS the control: click
+      // it, type, done. The modal stays for an Admin, who needs the date
+      // picker to put Podio history into the month it belongs to.
+      // The figure shown is the all-time total; the figure edited is this
+      // month's, because a closed month cannot move. The editor says which
+      // month it is in so those two numbers are never confused.
+      const canEditInline = !isSuperAdmin && !isSunkCost && !!person && person.id === currentUser.id;
+      const usedDisplay = canEditInline
+        ? `<button type="button" class="spent-link" data-spent-edit="${r.id}" data-month-hours="${r.myMonthHours}" title="Click to change your hours for this month">${r.hoursSpent}</button>`
+        : canLogHours
         ? `<button type="button" class="spent-link" data-log="${r.id}" title="Add Spent Hours">${r.hoursSpent}</button>`
         : `<span>${r.hoursSpent}</span>`;
       const usedCell = `<div class="spent-cell">${usedDisplay}</div>`;
@@ -3657,6 +3680,46 @@
     });
     document.querySelectorAll("[data-log]").forEach((btn) => {
       btn.addEventListener("click", () => openLogHours(btn.dataset.log));
+    });
+    // Type over the number. No overlay, no entry list, no correction trail on
+    // screen -- the record is still written, it is just not this person's
+    // problem. Enter or clicking away saves; Escape puts it back.
+    document.querySelectorAll("[data-spent-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const assignmentId = btn.dataset.spentEdit;
+        const before = Number(btn.dataset.monthHours) || 0;
+        const cell = btn.parentElement;
+        const monthLabel = new Date().toLocaleDateString(undefined, { month: "short", timeZone: "America/New_York" });
+        cell.innerHTML = `
+          <input type="number" class="spent-input" min="0" step="0.25" value="${before}" />
+          <span class="spent-month">${escapeHtml(monthLabel)}</span>`;
+        const input = cell.querySelector(".spent-input");
+        input.focus();
+        input.select();
+
+        let settled = false;
+        const cancel = () => { if (!settled) { settled = true; renderTeamPane(); } };
+        const save = async () => {
+          if (settled) return;
+          settled = true;
+          const value = Number(input.value);
+          if (!isFinite(value) || value < 0) { renderTeamPane(); return; }
+          if (value === before) { renderTeamPane(); return; }
+          input.disabled = true;
+          const { error } = await sb.rpc("set_own_month_hours", {
+            p_assignment_id: assignmentId,
+            p_hours: value,
+          });
+          if (error) { showBanner("Couldn't change those hours: " + error.message, "error"); }
+          else { showBanner(`${monthLabel} hours set to ${value}.`, "success"); }
+          await reloadTeam();
+        };
+        input.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); save(); }
+          if (ev.key === "Escape") { ev.preventDefault(); cancel(); }
+        });
+        input.addEventListener("blur", save);
+      });
     });
     document.querySelectorAll("[data-history]").forEach((btn) => {
       btn.addEventListener("click", () => openHistory(btn.dataset.history));
