@@ -451,7 +451,13 @@
 
   @media print {
     body { background: #fff; }
-    .no-print, header, .ai-drawer-overlay, .ai-drawer, #banner, #back-to-invoicing, #builder-section, #invoice-toolbar, #invoice-email { display: none !important; }
+    /* #billed-summary-section joined this list on 4/12/26. Rita, with a red
+       X drawn through it: "marked out in read what needs to be taken off the
+       invoice." It is not on the invoice -- it is the rollup panel above it --
+       but it sits outside #builder-section, so it was the one thing on the
+       page that printing never excluded, and it came out on top of every
+       invoice she sent to a program administrator. */
+    .no-print, header, .ai-drawer-overlay, .ai-drawer, #banner, #back-to-invoicing, #builder-section, #billed-summary-section, #past-invoices-section, #invoice-toolbar, #invoice-email { display: none !important; }
     main { max-width: none; margin: 0; padding: 0; }
     #invoice-sheet { border: none; padding: 0; }
   }
@@ -892,7 +898,7 @@
           </div>
         </div>
         <div class="inv-section-label">For Economic Development</div>
-        <div class="inv-section-sub">Engagements <span id="inv-month-label"></span></div>
+        <div class="inv-section-sub">Engagements <span id="inv-month-label"></span><span id="inv-segment-label"></span></div>
         <table class="inv-lines">
           <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
           <tbody id="inv-lines-tbody"></tbody>
@@ -1594,7 +1600,11 @@
     const rest     = previewClients.filter((c) => segmentFor(c.county, split) !== `${split} County`);
     return [
       { segment: `${split} County`,     clients: inCounty },
-      { segment: "All other counties",  clients: rest },
+      // Rita's words (4/12/26): "the invoice for all other counties needs to
+      // say All Counties except Monroe." Stamped at generation, so invoices
+      // already issued keep "All other counties" and the two read differently
+      // until the old ones age out.
+      { segment: `All Counties except ${split}`, clients: rest },
     ].filter((g) => g.clients.length);
   }
 
@@ -2133,6 +2143,13 @@
     $("inv-number").textContent = row.invoice_number;
     $("inv-date").textContent = new Date(row.invoice_date).toLocaleDateString();
     $("inv-month-label").textContent = monthLongLabel(row.billing_month);
+    // The county group this invoice covers. It has been stamped onto every
+    // split invoice since 9/24/26 and shown in Past Invoices, but never
+    // printed on the invoice itself -- so the administrator receiving it
+    // could not tell which of the two was which. Read from the invoice's own
+    // stamp rather than recomputed, because an invoice already issued keeps
+    // the wording it went out with.
+    $("inv-segment-label").textContent = row.billing_segment ? " \u00B7 " + row.billing_segment : "";
     $("inv-total-due").textContent = money(row.total_due);
 
     const lineItems = row.line_items || [];
