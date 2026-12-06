@@ -2138,8 +2138,19 @@
     $("invoice-void-btn").classList.toggle("hidden", !!row.voided);
     // Nothing good comes of emailing a voided invoice to a finance contact.
     $("invoice-email-btn").classList.toggle("hidden", !!row.voided);
-    $("inv-program-name").textContent = programName;
-    $("inv-program-address").textContent = programAddress || "";
+    // The Bill To as it read on the day the invoice was issued, not as the
+    // Program record reads today. Rita (6/12/26), asked whether it should
+    // freeze the way line_items already do: "No I think they should freeze
+    // as well." Before this, editing a Program's address rewrote the header
+    // of every invoice ever sent under it, after the fact and with nothing
+    // to show it had happened.
+    //
+    // The live values stay as the fallback, so the invoices issued before
+    // 207 -- which have no snapshot -- render exactly as they always did.
+    // Nothing was backfilled: stamping today's address onto an October
+    // invoice would be inventing a record rather than keeping one.
+    $("inv-program-name").textContent = row.bill_to_name || programName;
+    $("inv-program-address").textContent = row.bill_to_address || programAddress || "";
     $("inv-number").textContent = row.invoice_number;
     $("inv-date").textContent = new Date(row.invoice_date).toLocaleDateString();
     $("inv-month-label").textContent = monthLongLabel(row.billing_month);
