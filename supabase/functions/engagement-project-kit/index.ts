@@ -55,6 +55,19 @@ const BETA_EMAILS = new Set([
   "greg.gotcher@leadforcesolutions.com",
 ]);
 
+// Greg (8/12/26): "Save this logo file in the kit so i don't have to upload
+// it every time." The brand files are served by the Dashboard's own Netlify
+// site, which publishes the repo root with no build step -- so the logo is
+// the same file every page of the app uses, and the template is versioned
+// and reviewable in the repo rather than pasted into this function. Change
+// either one, push, and the next kit built carries the new version without
+// a redeploy here.
+const BRAND_BASE = "https://dashboard.economicgardening.org";
+const BRAND_FILES: { url: string; zipName: string; label: string }[] = [
+  { url: `${BRAND_BASE}/NCEG_Logo_transparent.png`, zipName: "brand/NCEG_Logo_transparent.png", label: "NCEG logo" },
+  { url: `${BRAND_BASE}/research/_template.html`,   zipName: "brand/research-template.html",    label: "Research page template" },
+];
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -670,6 +683,9 @@ function buildInstructions(ctx: Ctx): string {
   lines.push("- If the answer is better as a web page, give me a real self-contained .html FILE. Do not leave it as an artifact, canvas, or preview inside this conversation. Those cannot be put on the dashboard, and the dashboard is where every deliverable has to end up.");
   lines.push(`- The page gets hosted on NCEG's own site alongside every other engagement's, so the file name has to be unique to this one. Begin it with "${slugify(ctx.client.name).toLowerCase()}-", lowercase with hyphens: for example "${slugify(ctx.client.name).toLowerCase()}-competitor-landscape.html".`);
   lines.push("- You do not need to publish it anywhere. Build the file, tell me its name, and I will host it and link that name on the Upload Research page against the question it answers.");
+  lines.push("- Build it from brand/research-template.html in this project's files. It already carries the Economic Gardening colours, the logo and the typography, and the places to fill in are marked REPLACE. Starting from it is how a deliverable comes out looking like the others.");
+  lines.push("- Everything that reaches the client gets the same treatment, not just web pages. A slide deck, a Word document or a PDF uses the same palette and carries the logo, which is in this project as brand/NCEG_Logo_transparent.png so you never have to go looking for it. Navy #14304d, green #5c7248, text #1f2937, muted #6b7280.");
+  lines.push("- Hold it to the standard of a McKinsey or KPMG report: a title that states the finding rather than the topic, an opening that answers the question before any detail, generous white space, tables that line up, every claim sourced. Restraint reads as expertise - no clip art, no stock photography, no gradients, no more than the two brand colours.");
   lines.push("- Write that page for the client, not for me. It goes on the public dashboard at a plain web address, so treat it as something the CEO - or anyone the CEO forwards the link to - will read. Keep the working notes, the internal reasoning and anything from the brief that is not the client's own material out of it.");
   lines.push("");
   return lines.join("\n");
@@ -938,6 +954,20 @@ Deno.serve(async (req: Request) => {
       usedNames.add(full);
       zip.file(full, new Uint8Array(await blob.arrayBuffer()));
       packed.push({ zipName: full, label: item.label });
+    }
+
+    // The brand files, fetched rather than stored: see BRAND_FILES. A kit is
+    // still usable without them, so a failure here is noted and shrugged off
+    // rather than allowed to take the whole build down.
+    for (const b of BRAND_FILES) {
+      try {
+        const res = await fetch(b.url);
+        if (!res.ok) { skipped.push(`${b.label} (the site returned ${res.status})`); continue; }
+        zip.file(b.zipName, new Uint8Array(await res.arrayBuffer()));
+        packed.push({ zipName: b.zipName, label: b.label });
+      } catch (_e) {
+        skipped.push(`${b.label} (couldn't be fetched)`);
+      }
     }
 
     ctx.docs = packed;
