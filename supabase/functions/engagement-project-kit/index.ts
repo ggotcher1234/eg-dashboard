@@ -654,6 +654,24 @@ function buildInstructions(ctx: Ctx): string {
   lines.push("- Prefer specifics - named companies, real numbers, working links - over summaries of a category.");
   lines.push("- This is confidential client material. Do not reproduce it outside this work.");
   lines.push("");
+  // Greg (8/12/26): "Engagement research is often provided as both research
+  // files (PDF, DOC, PPT) or HTML Links. When creating HTML never use
+  // artifacts as all research must end up on the public engagement
+  // dashboard."
+  //
+  // An artifact, canvas or preview lives inside the assistant that made it.
+  // The CEO reads the engagement dashboard, and nothing that stays in a chat
+  // window can get there -- so a deliverable built that way has to be rebuilt
+  // before it can be handed in, usually by the specialist, usually late. The
+  // instruction is first-person because the specialist pastes this whole
+  // block in as their own voice.
+  lines.push("How to hand in the research:");
+  lines.push("- A deliverable reaches the client one of two ways: as a file (PDF, Word, PowerPoint) or as a link to a web page. Either way it ends up on the engagement dashboard, which is what the CEO reads.");
+  lines.push("- If the answer is better as a web page, give me a real self-contained .html FILE. Do not leave it as an artifact, canvas, or preview inside this conversation. Those cannot be put on the dashboard, and the dashboard is where every deliverable has to end up.");
+  lines.push(`- The page gets hosted on NCEG's own site alongside every other engagement's, so the file name has to be unique to this one. Begin it with "${slugify(ctx.client.name).toLowerCase()}-", lowercase with hyphens: for example "${slugify(ctx.client.name).toLowerCase()}-competitor-landscape.html".`);
+  lines.push("- You do not need to publish it anywhere. Build the file, tell me its name, and I will host it and link that name on the Upload Research page against the question it answers.");
+  lines.push("- Write that page for the client, not for me. It goes on the public dashboard at a plain web address, so treat it as something the CEO - or anyone the CEO forwards the link to - will read. Keep the working notes, the internal reasoning and anything from the brief that is not the client's own material out of it.");
+  lines.push("");
   return lines.join("\n");
 }
 
