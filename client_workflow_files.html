@@ -200,6 +200,13 @@
      sat straight on the buttons. Keyed on the adjacency rather than the
      row, so any row whose hint goes away gets the same gap. */
   .wf-item-header + .wf-action-row { margin-top: 14px; }
+  /* The second heading inside the Debriefing row (Greg, 12/8/26). Same type
+     as the row's own title, set off by a rule, so the row reads as the two
+     halves it is -- post the recording, then tell the client it is there --
+     rather than one heading with two sets of buttons under it. */
+  .wf-subhead { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .wf-subhead-note { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .wf-subhead + .wf-action-row { margin-top: 12px; }
   /* Greg (10/2/26): "all attachments should have the two buttons on the
      same row. starting with the doc button and then the email button."
      The document button and the email button were stacked with the hint
@@ -406,11 +413,13 @@
      .field styling at a different font size. All three now match. */
   #eem-body input, #eem-body textarea,
   #rrem-body input, #rrem-body textarea,
-  #cdem-body input, #cdem-body textarea {
+  #cdem-body input, #cdem-body textarea,
+  #rpem-body input, #rpem-body textarea {
     width: 100%; font-family: inherit; font-size: 13.5px; padding: 8px 10px;
     border: 1px solid var(--border); border-radius: 6px; box-sizing: border-box;
   }
-  #eem-body textarea, #rrem-body textarea, #cdem-body textarea { resize: vertical; }
+  #eem-body textarea, #rrem-body textarea, #cdem-body textarea,
+  #rpem-body textarea { resize: vertical; }
   /* The body grows to fit the draft (autosizeEmailBody below) rather than
      sitting at a fixed row count with the end of the email out of sight.
      Capped so a very long one scrolls inside the box instead of pushing the
@@ -979,6 +988,25 @@
                 <div id="wf-review-file"></div>
                 <div id="wf-review-actions"></div>
               </div>
+              <!-- Greg (12/8/26), relaying Julie: "an email to the client
+                   after the debriefing call letting them know that the
+                   recording has been posted on the dashboard for their
+                   review. I'm thinking we add another Heading: Send the
+                   review call link info. then an Open/Add button."
+                   It belongs in this row rather than in a step of its own:
+                   the call is booked and the recording posted above, and
+                   this is the note that tells the client it is up. The line
+                   under the heading names the recording the letter will
+                   point at, because the button composes from the newest
+                   entry in the list and there is otherwise no way to tell
+                   which one that is until the draft opens. -->
+              <div class="wf-subhead">
+                <div class="wf-item-title">Send the Review Call Link Info</div>
+                <div class="wf-subhead-note" id="wf-recording-note"></div>
+              </div>
+              <div class="wf-action-row">
+                <div id="wf-recording-client"></div>
+              </div>
             </div>
           </div>
           <!-- Greg (10/10/26): "this is a two part/two document category.
@@ -1294,6 +1322,56 @@
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
         <a class="btn-primary btn-sm" id="rrem-mailto-btn" href="#">Outlook Email</a>
         <button type="button" class="btn-secondary btn-sm" id="rrem-copy-btn">Your Email</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Recording Posted email (Greg, 12/8/26, from Julie). Fifth composer on
+     this page and built exactly like the other four: the fields are in the
+     DOM because the buttons read them, hidden because the editing that
+     counts happens after the paste, and revealed only when the clipboard
+     refuses. -->
+<div class="eem-overlay" id="rp-email-overlay">
+  <div class="eem-modal">
+    <div class="eem-modal-header">
+      <div>
+        <h3>Debriefing Recording &mdash; Posted Email</h3>
+      </div>
+      <button class="eem-modal-close" id="rpem-close" aria-label="Close">&times;</button>
+    </div>
+    <div id="rpem-body">
+      <div id="rpem-fields" class="hidden">
+        <div class="field">
+          <label>To</label>
+          <input type="text" id="rpem-to" />
+        </div>
+        <div class="field">
+          <label>Cc</label>
+          <textarea id="rpem-cc" rows="3"></textarea>
+        </div>
+        <div class="field">
+          <label>Subject</label>
+          <input type="text" id="rpem-subject" />
+        </div>
+        <div class="field">
+          <label>Body</label>
+          <textarea id="rpem-body-text" class="eem-body-text" rows="14"></textarea>
+        </div>
+      </div>
+      <div id="rpem-no-contact" class="hidden" style="font-size:12.5px; color:var(--amber); margin-bottom:10px;">
+        No contact emails on file for this client — add them in Company Contacts and create the email again.
+      </div>
+      <div id="rpem-no-dashboard" class="hidden" style="font-size:12.5px; color:var(--amber); margin-bottom:10px;">
+        This engagement has no client dashboard link yet, so the email doesn&rsquo;t include one. Set the slug on Company Info and create the email again.
+      </div>
+      <div id="rpem-no-link" class="hidden" style="font-size:12.5px; color:var(--amber); margin-bottom:10px;">
+        This recording was uploaded as a file rather than a link, so the email sends the client to their dashboard instead of straight to the recording.
+      </div>
+      <div class="eem-paste-label">Paste to:</div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <a class="btn-primary btn-sm" id="rpem-mailto-btn" href="#">Outlook Email</a>
+        <button type="button" class="btn-secondary btn-sm" id="rpem-copy-btn">Your Email</button>
       </div>
     </div>
   </div>
@@ -2311,7 +2389,11 @@
 
   async function loadDebriefings() {
     const { data, error } = await sb.from("client_debriefings")
-      .select("id, label, call_date, storage_path, url")
+      // Greg (12/8/26), building Julie's recording email: the passcode has
+      // to travel with the row now, because the email quotes it. It also
+      // fixes the box on the row -- it rendered blank on every load, since
+      // the column it reads was never selected.
+      .select("id, label, call_date, storage_path, url, passcode")
       .eq("client_id", currentClient.id)
       .order("call_date", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false });
@@ -2399,6 +2481,11 @@
 
     actions.innerHTML = `<button type="button" class="wf-btn" id="db-add-btn">+ Add Debriefing</button>`;
     $("db-add-btn").addEventListener("click", renderDebriefingForm);
+
+    // The second half of the row reads from this list, so it is redrawn
+    // with it -- adding, renaming or removing a recording changes which
+    // one the letter points at.
+    renderRecordingEmailField();
   }
 
   // Name and date are asked for up front rather than after the upload,
@@ -3226,6 +3313,7 @@ ${leadSignature || teamLeadName || teamLeadFirstName || "Your NCEG Team Lead"}`;
     cdem: { overlay: "cd-email-overlay", fields: "cdem-fields", stamp: "controlling" },
     eem:  { overlay: "eval-email-overlay", fields: "eem-fields", stamp: "eval" },
     rrem: { overlay: "rr-email-overlay", fields: "rrem-fields", stamp: null },
+    rpem: { overlay: "rp-email-overlay", fields: "rpem-fields", stamp: null },
   };
 
   // An anchor click rather than location.href: this page runs inside the
@@ -3820,6 +3908,130 @@ ${leadSignature || teamLeadFirstName || "Your NCEG Team Lead"}`;
     } catch (e) {
       // Nothing is on screen to select any more, so put it back first.
       $("rrem-fields").classList.remove("hidden");
+      showBanner("Couldn't copy automatically -- the letter is below now, select it and copy manually.", "error");
+    }
+  });
+
+  // ---------- Debriefing Recording Posted email (Greg, 12/8/26) ----------
+  // From Julie: "an email to the client after the debriefing call letting
+  // them know that the recording has been posted on the dashboard for their
+  // review."
+  //
+  // Composed from the newest entry in the debriefing list, which is the call
+  // that just happened -- the list is ordered by call date, newest first,
+  // for exactly that reason. The letter carries the four things the client
+  // needs and nothing else: which call it was, where the recording is, the
+  // passcode if it has one, and their dashboard.
+  function latestDebriefing() {
+    return debriefings.length ? debriefings[0] : null;
+  }
+
+  function renderRecordingEmailField() {
+    const container = $("wf-recording-client");
+    const note = $("wf-recording-note");
+    if (!container) return;
+    container.innerHTML = `<button type="button" class="wf-btn wf-btn-paste" id="rp-paste-btn">${PASTE_LABEL}</button>`;
+    container.querySelector("#rp-paste-btn").addEventListener("click", () => openRecordingEmailModal("paste"));
+    if (!note) return;
+    const d = latestDebriefing();
+    // Which recording the letter will point at. Without this line the button
+    // is a guess on any engagement with more than one recording posted.
+    note.textContent = d
+      ? `Points at the most recent recording: ${d.label} (${prettyDate(d.call_date)}).`
+      : "Post a recording above first — the letter quotes its name, link and passcode.";
+  }
+
+  async function buildRecordingEmail() {
+    const d = latestDebriefing();
+    const recipients = clientContacts();
+    const teamRows = listData.team || [];
+    const leadRow = teamRows.find((r) => r.is_team_lead && r.users && r.users.full_name);
+    const leadSignature = await rosterSignature(leadRow ? leadRow.user_id : null);
+    const teamLeadName = leadRow && leadRow.users.full_name ? leadRow.users.full_name : "";
+    const teamLeadFirstName = teamLeadName ? teamLeadName.split(" ")[0] : "";
+
+    $("rpem-to").value = recipients.map((c) => c.email.trim()).join(", ");
+    $("rpem-no-contact").classList.toggle("hidden", recipients.length > 0);
+    $("rpem-cc").value = customerCcList($("rpem-to").value, egTeamEmails());
+    renderCcNote("rpem");
+    $("rpem-subject").value = customerSubject("Debriefing Call Recording", "Posted for Your Review");
+
+    const url = clientDashboardUrl();
+    $("rpem-no-dashboard").classList.toggle("hidden", !!url);
+    // A debriefing is either a link (Zoom, Fathom) or an uploaded file. A
+    // file has no address the client can open from an email, so that case
+    // sends them to the dashboard and says so on screen, rather than
+    // shipping a storage link that would ask them to sign in.
+    $("rpem-no-link").classList.toggle("hidden", !d || !!d.url);
+
+    const detail = [`Call: ${d.label}${d.call_date ? ` (${prettyDate(d.call_date)})` : ""}`];
+    if (d.url) detail.push(`Recording: ${d.url}`);
+    // The passcode goes in the letter because a Zoom recording is unwatchable
+    // without it, and the client should not have to come back and ask.
+    if (d.passcode) detail.push(`Passcode: ${d.passcode}`);
+
+    const dashboardBlock = url
+      ? `You can also find it any time on your Economic Gardening dashboard:\n\n${url}`
+      : `You can also find it any time on your Economic Gardening dashboard.`;
+
+    $("rpem-body-text").value = `Hi ${greetingNames(recipients)},
+
+Thank you for your time on the debriefing call. The recording has been posted on your Economic Gardening dashboard, so you and your team can review it whenever it suits you.
+
+${detail.join("\n")}
+
+${dashboardBlock}
+
+Please let me know if anything in it raises a question you would like the team to look into further.
+
+Thanks,
+${leadSignature || teamLeadFirstName || "Your NCEG Team Lead"}`;
+
+    updateRecordingEmailMailto();
+    $("rpem-fields").classList.add("hidden");
+  }
+
+  async function openRecordingEmailModal(mode) {
+    // Nothing to announce until something has been posted, and a letter with
+    // a blank where the link goes is worse than no letter.
+    if (!latestDebriefing()) {
+      showBanner("Add the recording above first — the letter quotes its name, link and passcode.", "error");
+      return;
+    }
+    await buildRecordingEmail();
+    if (mode === "paste") return openAndPaste("rpem");
+    $("rp-email-overlay").classList.add("open");
+    autosizeEmailBody($("rpem-body-text"));
+    revealEmailModal($("rp-email-overlay"));
+  }
+
+  function updateRecordingEmailMailto() {
+    const cc = addressParam($("rpem-cc").value);
+    // Addresses and subject only. The letter is copied on click -- an empty
+    // draft is the one case every mail client puts the signature at the
+    // bottom of (see openAddressedDraft).
+    $("rpem-mailto-btn").href = `mailto:${addressParam($("rpem-to").value)}?${cc ? `cc=${cc}&` : ""}subject=${encodeURIComponent($("rpem-subject").value)}`;
+  }
+
+  $("rpem-close").addEventListener("click", () => closeEmailOverlay("rp-email-overlay"));
+  $("rp-email-overlay").addEventListener("click", (e) => {
+    if (e.target === $("rp-email-overlay")) closeEmailOverlay("rp-email-overlay");
+  });
+  ["rpem-to", "rpem-cc", "rpem-subject", "rpem-body-text"].forEach((id) =>
+    $(id).addEventListener("input", updateRecordingEmailMailto));
+  $("rpem-body-text").addEventListener("input", () => autosizeEmailBody($("rpem-body-text")));
+  $("rpem-mailto-btn").addEventListener("click", () => {
+    try { navigator.clipboard.writeText($("rpem-body-text").value); } catch (e) { /* Your Email is the fallback */ }
+    showBanner("Draft opening, letter copied — right-click in the message and choose Paste.", "success");
+  });
+  $("rpem-copy-btn").addEventListener("click", async () => {
+    const text = `To: ${$("rpem-to").value}\nCc: ${$("rpem-cc").value}\nSubject: ${$("rpem-subject").value}\n\n${$("rpem-body-text").value}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      showBanner("Email text copied -- paste it into your email client.", "success");
+    } catch (e) {
+      // Nothing is on screen to select any more, so put it back first.
+      $("rpem-fields").classList.remove("hidden");
       showBanner("Couldn't copy automatically -- the letter is below now, select it and copy manually.", "error");
     }
   });
