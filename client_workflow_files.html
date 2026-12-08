@@ -205,7 +205,6 @@
      halves it is -- post the recording, then tell the client it is there --
      rather than one heading with two sets of buttons under it. */
   .wf-subhead { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
-  .wf-subhead-note { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
   .wf-subhead + .wf-action-row { margin-top: 12px; }
   /* Greg (10/2/26): "all attachments should have the two buttons on the
      same row. starting with the doc button and then the email button."
@@ -995,14 +994,13 @@
                    review call link info. then an Open/Add button."
                    It belongs in this row rather than in a step of its own:
                    the call is booked and the recording posted above, and
-                   this is the note that tells the client it is up. The line
-                   under the heading names the recording the letter will
-                   point at, because the button composes from the newest
-                   entry in the list and there is otherwise no way to tell
-                   which one that is until the draft opens. -->
+                   this is the note that tells the client it is up.
+                   A line under the heading named which recording the
+                   letter points at; Greg (12/8/26): "remove the text
+                   under the heading." The button composes from the
+                   newest entry, and the draft that opens says which. -->
               <div class="wf-subhead">
                 <div class="wf-item-title">Send the Review Call Link Info</div>
-                <div class="wf-subhead-note" id="wf-recording-note"></div>
               </div>
               <div class="wf-action-row">
                 <div id="wf-recording-client"></div>
@@ -3928,17 +3926,9 @@ ${leadSignature || teamLeadFirstName || "Your NCEG Team Lead"}`;
 
   function renderRecordingEmailField() {
     const container = $("wf-recording-client");
-    const note = $("wf-recording-note");
     if (!container) return;
     container.innerHTML = `<button type="button" class="wf-btn wf-btn-paste" id="rp-paste-btn">${PASTE_LABEL}</button>`;
     container.querySelector("#rp-paste-btn").addEventListener("click", () => openRecordingEmailModal("paste"));
-    if (!note) return;
-    const d = latestDebriefing();
-    // Which recording the letter will point at. Without this line the button
-    // is a guess on any engagement with more than one recording posted.
-    note.textContent = d
-      ? `Points at the most recent recording: ${d.label} (${prettyDate(d.call_date)}).`
-      : "Post a recording above first — the letter quotes its name, link and passcode.";
   }
 
   async function buildRecordingEmail() {
@@ -3954,7 +3944,9 @@ ${leadSignature || teamLeadFirstName || "Your NCEG Team Lead"}`;
     $("rpem-no-contact").classList.toggle("hidden", recipients.length > 0);
     $("rpem-cc").value = customerCcList($("rpem-to").value, egTeamEmails());
     renderCcNote("rpem");
-    $("rpem-subject").value = customerSubject("Debriefing Call Recording", "Posted for Your Review");
+    // Her subject is the call's own name, so the label carries it: the
+    // Team Lead already types "Debrief Call #1" when posting the recording.
+    $("rpem-subject").value = customerSubject(d.label || "Debriefing Call", "Recording Posted");
 
     const url = clientDashboardUrl();
     $("rpem-no-dashboard").classList.toggle("hidden", !!url);
@@ -3964,27 +3956,50 @@ ${leadSignature || teamLeadFirstName || "Your NCEG Team Lead"}`;
     // shipping a storage link that would ask them to sign in.
     $("rpem-no-link").classList.toggle("hidden", !d || !!d.url);
 
-    const detail = [`Call: ${d.label}${d.call_date ? ` (${prettyDate(d.call_date)})` : ""}`];
-    if (d.url) detail.push(`Recording: ${d.url}`);
-    // The passcode goes in the letter because a Zoom recording is unwatchable
-    // without it, and the client should not have to come back and ask.
-    if (d.passcode) detail.push(`Passcode: ${d.passcode}`);
+    // Greg (12/8/26) handed over the letter Julie actually sent, which is
+    // now the template, with the two sentences only she could write -- the
+    // one about the call itself and the one about what happens next --
+    // left out rather than guessed at. They are a line each in Outlook,
+    // which is where she edits anyway.
+    //
+    // Her two date forms, both kept: "12.7.26" reads naturally mid-sentence,
+    // and the spelled-out one labels the block.
+    const dotDate = (ymd) => {
+      if (!ymd) return "";
+      const [y, m, day] = ymd.split("-");
+      return `${Number(m)}.${Number(day)}.${y.slice(2)}`;
+    };
+    const longDate = (ymd) => ymd
+      ? new Date(ymd + "T12:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+      : "";
 
-    const dashboardBlock = url
-      ? `You can also find it any time on your Economic Gardening dashboard:\n\n${url}`
-      : `You can also find it any time on your Economic Gardening dashboard.`;
+    const onDate = d.call_date ? ` on ${dotDate(d.call_date)}` : "";
+    const heading = `${d.label}${d.call_date ? ` ${longDate(d.call_date)}` : ""}`;
 
-    $("rpem-body-text").value = `Hi ${greetingNames(recipients)},
+    // Julie's letter links straight to the Zoom recording. An uploaded one
+    // has no address a client can open, so that case names the dashboard as
+    // the way in and drops the line about trouble with the link.
+    const linkBlock = d.url
+      ? `Link:\n${d.url}${d.passcode ? `\n\nPasscode: ${d.passcode}` : ""}\n\nPlease let me know if you have any difficulty viewing the link.`
+      : `It is posted with the rest of your engagement materials on your Economic Gardening dashboard.`;
 
-Thank you for your time on the debriefing call. The recording has been posted on your Economic Gardening dashboard, so you and your team can review it whenever it suits you.
+    // Greg's framing of the request was the dashboard: "letting them know
+    // that the recording has been posted on the dashboard for their
+    // review." Julie's own letter never mentions it, so it goes in as one
+    // line after the link rather than ahead of it.
+    const dashboardBlock = d.url && url
+      ? `\n\nIt is also posted on your Economic Gardening dashboard:\n\n${url}`
+      : (!d.url && url ? `\n\n${url}` : "");
 
-${detail.join("\n")}
+    $("rpem-body-text").value = `Hello ${greetingNames(recipients)}-
 
-${dashboardBlock}
+Just wanted to share the video from our ${d.label}${onDate}. Here is the link if you would like to review or share with others:
 
-Please let me know if anything in it raises a question you would like the team to look into further.
+${heading}
 
-Thanks,
+${linkBlock}${dashboardBlock}
+
+Stay tuned,
 ${leadSignature || teamLeadFirstName || "Your NCEG Team Lead"}`;
 
     updateRecordingEmailMailto();
