@@ -384,6 +384,9 @@
   .pd-access-go:hover { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
   .pd-access-danger:hover { background: #fdf2f1; border-color: var(--danger); color: var(--danger); }
   .pd-access-note { font-size: 11.5px; color: var(--muted); flex: 1 1 260px; min-width: 0; line-height: 1.45; }
+  .pd-pa-link-row { margin: 4px 0 0; }
+  .pd-pa-link-row a { font-size: 12px; font-weight: 600; color: var(--navy-light); text-decoration: none; }
+  .pd-pa-link-row a:hover { text-decoration: underline; }
   .pd-row-del { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 3px 6px; border-radius: 5px; justify-self: end; }
   .pd-row-del:hover { background: #fdf2f1; color: var(--danger); }
   .pd-empty { padding: 14px 12px; font-size: 12.5px; color: var(--muted); background: #fff; }
@@ -881,6 +884,12 @@
       <div class="pd-header-text">
         <h3 id="pd-modal-title">Program</h3>
         <p>Program Details and Contacts <span class="pd-updated" id="pd-updated"></span></p>
+        <!-- Greg (12/10/26): "admin's need a way to link from their programs
+             page to the PA page view." Opens /program/<code>, which is the
+             same page the Program Administrator signs in to -- an Admin can
+             open any of the 38, a PA only their own. -->
+        <p class="pd-pa-link-row"><a id="pd-pa-link" href="#" target="_blank" rel="noopener">
+          Open this Program&rsquo;s administrator view &#8599;</a></p>
       </div>
       <button type="button" class="ai-drawer-close" id="program-detail-close" aria-label="Close" style="margin-left:auto;">&times;</button>
     </div>
@@ -1723,6 +1732,13 @@
     const editableAttrs = isSuperAdmin ? "" : "readonly";
     $("pd-modal-title").textContent = p.name;
     renderProgramUpdatedAt(p);
+    // A Program with no abbreviation has no address to send anyone to.
+    const paLink = $("pd-pa-link");
+    if (paLink) {
+      const code = String(p.code || "").trim();
+      paLink.classList.toggle("hidden", !code);
+      if (code) paLink.href = `program/${encodeURIComponent(code.toLowerCase())}`;
+    }
     $("program-detail-body").innerHTML = `
       <div class="pd-block">
         <div class="pd-block-head">
