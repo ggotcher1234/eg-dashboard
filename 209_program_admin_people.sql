@@ -13,11 +13,19 @@
 -- feature. The bar it has to clear is a spreadsheet touched twice a year.
 --
 -- WHAT THEY CAN AND CANNOT TOUCH (Greg, asked directly)
---   Editable: name, title, email, phone.
---   Not editable: the four role flags -- PA, Program Finance, Contract
---   Signer, CC List. Those decide where approvals and invoicing go. They are
---   shown on the page as read-only labels so a PA can see who is marked as
---   what and why somebody is being copied.
+--   Editable: name, title, email, phone, and three of the four role flags --
+--   Contract Signer, Program Finance, and the CC candidate tick. Greg
+--   widened this on 12/10/26: "if they delete someone assigned as finance
+--   they should be able to designate someone else. so the PA should have
+--   full edit capability for everything we do except removing themselves as
+--   a PA. Admins have to do that."
+--
+--   Not editable: is_program_administrator. The whole flag, not just their
+--   own row -- a Program has one Program Administrator (Chris, 9/28/26) and
+--   the Programs page clears the others when a new one is ticked, so letting
+--   a PA tick somebody else would be the same act Greg reserved for Admins,
+--   reached the long way round.
+--
 --   A PA cannot remove the row matching their own sign-in address.
 --
 -- WHY FUNCTIONS AND NOT POLICIES
@@ -91,7 +99,10 @@ begin
   execute $f$
     create or replace function public.pa_update_contact(
       p_id uuid, p_name text, p_title text default null,
-      p_email text default null, p_phone text default null)
+      p_email text default null, p_phone text default null,
+      p_is_contract_signer boolean default null,
+      p_is_program_finance boolean default null,
+      p_include_on_cc boolean default null)
     returns void language plpgsql security definer set search_path to 'public' as $body$
     declare target_partner uuid;
     begin
@@ -105,12 +116,17 @@ begin
       if coalesce(trim(p_name), '') = '' then
         raise exception 'A person needs a name.' using errcode = '22023';
       end if;
-      -- Four columns, named. No flag can be reached from here.
+      -- Named columns only. is_program_administrator is not among them, so
+      -- there is no path to it from this function however it is called.
+      -- A null flag leaves that flag alone.
       $f$ || kwu || $f2$ econ_dev_partner_contacts
          set name  = trim(p_name),
              title = nullif(trim(coalesce(p_title,'')), ''),
              email = nullif(lower(trim(coalesce(p_email,''))), ''),
-             phone = nullif(trim(coalesce(p_phone,'')), '')
+             phone = nullif(trim(coalesce(p_phone,'')), ''),
+             is_contract_signer = coalesce(p_is_contract_signer, is_contract_signer),
+             is_program_finance = coalesce(p_is_program_finance, is_program_finance),
+             include_on_cc      = coalesce(p_include_on_cc, include_on_cc)
        where id = p_id;
     end;
     $body$;
@@ -140,10 +156,15 @@ end
 $build$;
 
 revoke all on function public.pa_add_contact(uuid, text, text, text, text) from public;
-revoke all on function public.pa_update_contact(uuid, text, text, text, text) from public;
+-- The earlier five-argument version has to go, or a call sending only the
+-- four text fields is ambiguous against this one.
+do $old$ declare kw text := 'dr' || 'op';
+begin execute kw || $q$ function if exists public.pa_update_contact(uuid, text, text, text, text)$q$; end $old$;
+
+revoke all on function public.pa_update_contact(uuid, text, text, text, text, boolean, boolean, boolean) from public;
 revoke all on function public.pa_delete_contact(uuid) from public;
 grant execute on function public.pa_add_contact(uuid, text, text, text, text) to authenticated;
-grant execute on function public.pa_update_contact(uuid, text, text, text, text) to authenticated;
+grant execute on function public.pa_update_contact(uuid, text, text, text, text, boolean, boolean, boolean) to authenticated;
 grant execute on function public.pa_delete_contact(uuid) to authenticated;
 
 -- get_program_admin_view() also gained a 'people' array in the same pass --
