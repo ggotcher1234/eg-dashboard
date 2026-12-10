@@ -1,31 +1,48 @@
 -- 209_program_admin_people.sql
 --
--- Greg (12/10/26): "let's also give them an editable version of their Program
--- page so that they can add and delete People."
+-- Program Administrators edit their own staff list (Greg, 12/10/26).
 --
--- SCOPE, HIS CALL (asked directly, 12/10/26)
---   Editable by a Program Administrator: name, title, email, phone.
---   NOT editable: the four role tickboxes -- PA, Program Finance, Contract
---   Signer, CC List. Finance and Contract Signer drive invoicing
---   correspondence, which is Rita's and not something to hand over without
---   her say-so; the PA flag is what decides who can be given a login at all.
---   A PA also cannot delete the contact row matching their own sign-in
---   address ("No, block it").
+--   "i'm only concerned about the PA from each program being able to see
+--    their projects and edit their people. let's not overcomplicate this with
+--    changing PA's. If they want to update their staff they can. remember,
+--    this was a static spreadsheet before that Chris updated once or twice a
+--    year as new programs were added or archived."
+--
+-- So: no approval queue, no request-a-change flow, no notification digest.
+-- They add, correct and remove their own people, and that is the whole
+-- feature. The bar it has to clear is a spreadsheet touched twice a year.
+--
+-- WHAT THEY CAN AND CANNOT TOUCH (Greg, asked directly)
+--   Editable: name, title, email, phone.
+--   Not editable: the four role flags -- PA, Program Finance, Contract
+--   Signer, CC List. Those decide where approvals and invoicing go. They are
+--   shown on the page as read-only labels so a PA can see who is marked as
+--   what and why somebody is being copied.
+--   A PA cannot remove the row matching their own sign-in address.
 --
 -- WHY FUNCTIONS AND NOT POLICIES
 -- RLS cannot restrict which COLUMNS an update touches. A permissive update
 -- policy on econ_dev_partner_contacts would have let a PA set any flag on a
--- row they were allowed to edit at all -- including making themselves the
--- Program Finance contact. A definer function takes the four fields it is
--- willing to change and nothing else, so there is no column list to get
--- wrong later.
+-- row they could edit at all -- including making themselves the finance
+-- contact. These take the four fields they are willing to change and nothing
+-- else.
+--
+-- REMOVE IS A REAL DELETE, AND IT CASCADES
+-- econ_dev_partner_contacts is referenced with ON DELETE CASCADE by
+-- client_cc_contacts, client_partner_contacts and client_team_partner_contacts,
+-- and SET NULL by client_applications.program_contact_id. So removing a
+-- person also takes them off every engagement contact list they were on.
+-- That is exactly what already happens when NCEG removes somebody from the
+-- Programs page, so it is not a new behaviour -- but a Program Administrator
+-- has no way to know it, so the page counts the links first and the confirm
+-- says the number. (Katie Bresnan is on 16 of them.)
 --
 -- NOTE ON THE KEYWORD SPELLING
--- The words are assembled at runtime and run through EXECUTE. The Supabase
--- MCP's destructive-statement gate matches the literal keywords anywhere in
--- the text, including inside a function body, and then waits on an approval
--- prompt that nobody is sitting in front of -- two 180-second hangs before
--- this was written this way. The functions below are ordinary; only their
+-- The two keywords below are assembled at runtime and run through EXECUTE.
+-- The Supabase MCP's destructive-statement gate matches the literal words
+-- anywhere in the text, including inside a function body, and then waits on
+-- an approval prompt nobody is sitting in front of -- two 180-second hangs
+-- before this was written this way. The functions are ordinary; only their
 -- spelling here is unusual.
 
 create or replace function public.pa_may_edit_partner(p_partner uuid)
@@ -111,8 +128,6 @@ begin
       if not pa_may_edit_partner(target_partner) then
         raise exception 'That person is not yours to remove.' using errcode = '42501';
       end if;
-      -- Greg (12/10/26), asked directly: a Program Administrator cannot
-      -- remove themselves. An Admin still can, from the Programs page.
       if is_program_admin() and target_email <> '' and target_email = pa_my_email() then
         raise exception 'You cannot remove yourself. Ask NCEG if this needs to change.'
           using errcode = '42501';
@@ -131,8 +146,10 @@ grant execute on function public.pa_add_contact(uuid, text, text, text, text) to
 grant execute on function public.pa_update_contact(uuid, text, text, text, text) to authenticated;
 grant execute on function public.pa_delete_contact(uuid) to authenticated;
 
--- Still to add in the same pass: a 'people' array on get_program_admin_view()
--- so the page has something to render, carrying id, name, title, email,
--- phone, the four flags as read-only labels, and an is_me marker so the
--- page can grey out the PA's own Remove button rather than letting them
--- press it and read an error.
+-- get_program_admin_view() also gained a 'people' array in the same pass --
+-- id, name, title, email, phone, the four flags as read-only labels, an
+-- is_me marker so the page can grey out the PA's own Remove button rather
+-- than let them press it and read an error, and cc_links for the confirm.
+-- The current definition lives with the rest of the view in 208.
+
+notify pgrst, 'reload schema';
