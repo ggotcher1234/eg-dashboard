@@ -1258,16 +1258,27 @@
   // and the address is the thing they are guaranteed to share, because it is
   // what the person signs in with.
   let paAccounts = [];
+  let paAccountsError = "";
 
   async function loadProgramAdminAccounts() {
     const { data, error } = await sb
       .from("program_admin_partners")
-      .select("user_id, partner_id, users(id, email, full_name, archived_at)");
+      // The relationship has to be named. program_admin_partners carries TWO
+      // foreign keys to users -- user_id and created_by -- so a bare
+      // users(...) is ambiguous and PostgREST refuses the whole query, which
+      // is what put "Couldn't check whether this person has a login" under
+      // every PA row (Greg, 12/10/26).
+      .select("user_id, partner_id, users!program_admin_partners_user_id_fkey(id, email, full_name, archived_at)");
     // Not fatal. Everything else on this page works without it; only the
     // Access strip goes quiet, and it says so rather than offering a button
     // that would be deciding from stale information.
-    if (error) { paAccounts = null; return; }
+    // Keep the reason. The first version of this said only "reload the page
+    // to try again", which was useless advice for a query that could never
+    // have succeeded -- it cost a round trip to find out what was wrong
+    // (Greg, 12/10/26).
+    if (error) { paAccounts = null; paAccountsError = error.message || String(error); return; }
     paAccounts = data || [];
+    paAccountsError = "";
   }
 
   function paAccountFor(c) {
@@ -1376,7 +1387,7 @@
   function accessStrip(c) {
     if (!c.is_program_administrator || !isSuperAdmin) return "";
     if (paAccounts === null) {
-      return `<div class="pd-access"><span class="pd-access-note">Couldn\u2019t check whether this person has a login. Reload the page to try again.</span></div>`;
+      return `<div class="pd-access"><span class="pd-access-note">Couldn\u2019t check whether this person has a login${paAccountsError ? ": " + escapeHtml(paAccountsError) : "."}</span></div>`;
     }
     const email = String(c.email || "").trim();
     if (!email) {
