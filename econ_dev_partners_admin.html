@@ -1744,10 +1744,21 @@
     $("pd-modal-title").textContent = p.name;
     renderProgramUpdatedAt(p);
     // A Program with no abbreviation has no address to send anyone to.
+    // Greg (12/10/26): "the 'Open this Program's administrator view' link
+    // should only be viewed by EG Admins." This modal opens read-only for
+    // Team Leads and Specialists too, so the link was on screen for all of
+    // them. Gated here rather than with data-super-admin-only, because that
+    // sweep runs once at sign-in and this line runs every time the modal is
+    // drawn -- it would have put the link straight back.
+    //
+    // Not a hole that was open: program_dashboard.html already refuses
+    // anyone who is neither a program_admin nor a Super Admin, and
+    // get_program_admin_view() answers them with nothing. It was a link to a
+    // door they could not walk through.
     const paLink = $("pd-pa-link");
     if (paLink) {
       const code = String(p.code || "").trim();
-      paLink.classList.toggle("hidden", !code);
+      paLink.classList.toggle("hidden", !code || !isSuperAdmin);
       if (code) paLink.href = `program/${encodeURIComponent(code.toLowerCase())}`;
     }
     $("program-detail-body").innerHTML = `
