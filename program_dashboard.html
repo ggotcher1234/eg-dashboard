@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="role_view.js"></script>
+<script src="/role_view.js"></script>
 <!--
   program_dashboard.html -- the only page a Program Administrator can open.
 
@@ -181,13 +181,13 @@
 <div id="no-access-view" class="hidden">
   <p><strong>This page is for Program Administrators.</strong></p>
   <p>Your account does not administer a program, so there is nothing here to show you.</p>
-  <p><a href="index.html">Go to the dashboard</a></p>
+  <p><a href="/index.html">Go to the dashboard</a></p>
 </div>
 
 <div id="app-view" class="hidden">
   <header>
     <div class="brand-row">
-      <span class="brand-badge"><img src="NCEG_Logo_transparent.png" alt="National Center for Economic Gardening" /></span>
+      <span class="brand-badge"><img src="/NCEG_Logo_transparent.png" alt="National Center for Economic Gardening" /></span>
       <span class="brand-tagline">NCEG Dashboard</span>
     </div>
     <div id="userbox">
@@ -226,9 +226,17 @@
     }[role] || role;
   }
 
+  // Absolute, and spelled as the long form on purpose. From /program/gre a
+  // relative "index.html" would be /program/index.html, and index.html's
+  // return= only accepts a bare <name>.html, so the pretty path cannot be
+  // handed back as-is either -- it goes back as the query-string form of the
+  // same page.
   function redirectToLogin() {
-    const dest = location.pathname.split("/").pop() + location.search;
-    location.href = "index.html?return=" + encodeURIComponent(dest);
+    const code = resolveProgramCode();
+    const dest = code
+      ? `program_dashboard.html?code=${encodeURIComponent(code)}`
+      : "program_dashboard.html";
+    location.href = "/index.html?return=" + encodeURIComponent(dest);
   }
 
   let bannerTimer = null;
@@ -241,7 +249,7 @@
     bannerTimer = setTimeout(() => el.remove(), kind === "error" ? 6000 : 2600);
   }
 
-  $("change-password-btn").addEventListener("click", () => { location.href = "reset_password.html"; });
+  $("change-password-btn").addEventListener("click", () => { location.href = "/reset_password.html"; });
   $("signout-btn").addEventListener("click", async () => { await egSignOut(sb); redirectToLogin(); });
   $("profile-btn").addEventListener("click", (e) => { e.stopPropagation(); $("profile-dropdown").classList.toggle("hidden"); });
   document.addEventListener("click", (e) => { if (!$("profile-wrap").contains(e.target)) $("profile-dropdown").classList.add("hidden"); });
@@ -594,16 +602,27 @@
         // business to learn by trying codes.
         $("programs").innerHTML = `<div class="card"><p class="empty">
           No program here matches <strong>${escapeHtml(code)}</strong>, or it is not one of yours.
-          <a href="program_dashboard.html">See the programs you can open</a>.</p></div>`;
+          <a href="/program_dashboard.html">See the programs you can open</a>.</p></div>`;
         return;
       }
     }
     renderPrograms(list);
   }
 
-  sb.auth.getSession().then(({ data: { session } }) => {
-    if (session) afterSignIn(); else redirectToLogin();
-  });
+  // A rejected promise here used to leave the page on "Loading..." forever:
+  // no error on screen, nothing to click, and the only clue in the console.
+  // That is how a missing role_view.js presented (12/10/26). Whatever breaks
+  // next, it says so.
+  function bootFailed(e) {
+    const msg = (e && e.message) ? e.message : String(e || "Something went wrong.");
+    $("loading-view").innerHTML = `<p><strong>This page couldn\u2019t load.</strong></p>
+      <p>${escapeHtml(msg)}</p>
+      <p><a href="/index.html">Go to the dashboard</a>, or reload to try again.</p>`;
+  }
+
+  sb.auth.getSession()
+    .then(({ data: { session } }) => (session ? afterSignIn() : redirectToLogin()))
+    .catch(bootFailed);
 </script>
 </body>
 </html>
