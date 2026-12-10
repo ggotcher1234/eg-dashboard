@@ -155,6 +155,27 @@ $$;
 -- nothing for them.
 alter policy users_select on users using (is_org_member(organization_id) or id = auth.uid());
 
+-- ------------------------------- what the first GRE screenshot turned up
+-- Greg (12/10/26), seeing the live list: the Accepted column was an em-dash
+-- on every row. Back to the data:
+--
+--   clients.date_accepted ....... 0 of 33 populated
+--   clients.discovery_call_at ... 0 of 33
+--   clients.date_closed ......... 0 of 33
+--   clients.status .............. 'active' on all 33 -- it says nothing
+--   clients.project_status ...... 33 of 33 (27 in progress, 5 closed, 1 on hold)
+--   clients.first_in_progress_at  33 of 33
+--
+-- So the view was handing the page an always-empty date, and a status that
+-- called five closed engagements and one on hold "Active" -- the worse of the
+-- two, because a Program Administrator reads a finished engagement as live.
+-- The version above returns project_status and first_in_progress_at instead;
+-- date_accepted and status are gone from it.
+--
+-- (He also read the full GRE list as "all engagements". It was not: 33 in the
+-- system, 14 at GRE, and GRE is simply the biggest program by a distance --
+-- SAC 7, VEDP 5, LUCAS 3, ALLOY 2, TRN 1, ADVAL 1.)
+
 -- ------------------------------------------------------------- what we got
 -- Probed with a throwaway program_admin linked to GRE, running as that user:
 --   econ_dev_companies .......... 0 rows

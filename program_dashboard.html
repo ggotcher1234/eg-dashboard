@@ -118,8 +118,10 @@
 
   .pill {
     display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
-    text-transform: capitalize; background: #eef1f4; color: var(--navy-light); white-space: nowrap;
+    background: #eef1f4; color: var(--navy-light); white-space: nowrap;
   }
+  .pill-in_progress { background: #e7eee0; color: var(--accent-dark); }
+  .pill-on_hold { background: #fbf3e4; color: var(--amber); }
   .pill-closed { background: #ece9e6; color: var(--muted); }
 
   /* Remaining is the number a PA is actually reading this page for, so it is
@@ -230,9 +232,24 @@
     return `${PUBLIC_SITE_BASE}apply/${encodeURIComponent(String(code).toLowerCase())}`;
   }
 
-  const prettyDate = (d) => d
-    ? new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    : "—";
+  // research_due_date is a plain date; started_at is a timestamp. Noon on a
+  // bare date string keeps it from sliding a day west of UTC.
+  const prettyDate = (d) => {
+    if (!d) return "—";
+    const dt = String(d).length === 10 ? new Date(d + "T12:00:00") : new Date(d);
+    return dt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  };
+
+  // Greg (12/10/26) spotted the Accepted column reading as a dash on every
+  // row, which sent me back to the data: clients.date_accepted is populated
+  // on 0 of 33 engagements, and clients.status is 'active' on all 33 -- so
+  // the Status pill was calling five closed engagements and one on hold
+  // "Active", which is the version of this mistake that actually misleads
+  // somebody. project_status carries the answer (27 in progress, 5 closed,
+  // 1 on hold) and first_in_progress_at is the date that is always there.
+  const PROJECT_STATUS_LABELS = {
+    in_progress: "In Progress", on_hold: "On Hold", closed: "Closed", accepted: "Accepted",
+  };
 
   // Hours are quarter-hours in practice, so 12 should read as 12 and 34.5 as
   // 34.5 -- not 12.00, and not 34.5000 the way the numeric comes back.
@@ -258,13 +275,13 @@
       }), { allotted: 0, spent: 0, remaining: 0 });
 
       const rows = engagements.length ? engagements.map((e) => {
-        const closed = String(e.status || "").toLowerCase() === "closed";
+        const ps = String(e.project_status || "");
         const remaining = Number(e.hours_remaining || 0);
         return `
           <tr>
             <td class="co-name">${escapeHtml(e.name)}</td>
-            <td><span class="pill${closed ? " pill-closed" : ""}">${escapeHtml(String(e.status || "—").replace(/_/g, " "))}</span></td>
-            <td>${escapeHtml(prettyDate(e.date_accepted))}</td>
+            <td><span class="pill pill-${escapeHtml(ps)}">${escapeHtml(PROJECT_STATUS_LABELS[ps] || ps || "—")}</span></td>
+            <td>${escapeHtml(prettyDate(e.started_at))}</td>
             <td>${escapeHtml(prettyDate(e.research_due_date))}</td>
             <td class="num">${escapeHtml(hrs(e.hours_allotted))}</td>
             <td class="num">${escapeHtml(hrs(e.hours_spent))}</td>
@@ -298,7 +315,7 @@
                 <tr>
                   <th>Company</th>
                   <th>Status</th>
-                  <th>Accepted</th>
+                  <th>Started</th>
                   <th>Research due</th>
                   <th class="num">Allotted</th>
                   <th class="num">Used</th>
