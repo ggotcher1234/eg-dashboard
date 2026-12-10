@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NCEG Dashboard — My Program</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico" />
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="role_view.js"></script>
+<!--
+  program_dashboard.html -- the only page a Program Administrator can open.
+
+  Greg (12/9/26): "i like making their engagements and hours available to
+  them... only the PA's will get a login. they need to be able to view the
+  accounts whenever they want. they won't show up on the roster so we'll have
+  to create a mechanism somewhere to invite them and provide other login
+  maintenance." The invite mechanism is on econ_dev_partners_admin.html, on
+  the contact row that already carries is_program_administrator.
+
+  WHAT THIS PAGE IS ALLOWED TO SEE, AND WHY IT IS ONE RPC
+  Everything comes from get_program_admin_view(), a SECURITY DEFINER function
+  that returns the program, its engagements and three hour numbers each. That
+  is deliberate. The alternative was permissive SELECT policies on clients,
+  client_assignments and time_entries, which would have handed a PA every
+  column of the clients table and every specialist's individual time entries.
+  One function is also one thing to read when asking what a PA can see.
+
+  What keeps a PA out of everything else is their ROLE, not their row.
+  is_org_member() was the one RLS helper in the app that never looked at role,
+  and nine policies call it -- every partner's budget, hourly rate and set-up
+  fee; every partner contact at all 38 programs; the whole team roster. It now
+  excludes program_admin outright. (The first design left organization_id null
+  instead; that column is NOT NULL, and excluding the role is the better guard
+  anyway -- it stays closed even if someone fills the column in by hand.)
+  These pages ship the anon key in their source, so RLS is the only wall.
+
+  NO DOLLARS. Katie B at GRE, the pilot, is is_program_finance = false, and
+  invoicing belongs to Rita. Hours only.
+
+  NO NAV. A PA has no other page, so a nav bar would be a row of links that
+  all refuse them. The header carries the logo, their program, and the account
+  menu -- which is also where the "Viewing as" chip lands when an Admin
+  switches into this view to see what a PA sees.
+-->
+<style>
+  :root {
+    --navy: #14304d; --navy-light: #1f4a75; --accent: #5c7248; --accent-dark: #46592f;
+    --bg: #a3b9aa; --card: #ffffff; --border: #dde3e9; --text: #1f2937; --muted: #6b7280;
+    --danger: #b3403a; --amber: #9a6a24;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); }
+  .hidden { display: none !important; }
+
+  header { background: var(--navy); color: #fff; padding: 18px 28px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+  header .brand-row { display: flex; align-items: center; gap: 14px; }
+  .brand-badge { background: #fff; border-radius: 8px; padding: 8px 14px; display: flex; align-items: center; flex-shrink: 0; }
+  .brand-badge img { height: 36px; display: block; }
+  .brand-tagline { font-size: 16px; font-weight: 600; color: #fff; white-space: nowrap; }
+  /* The one place this page differs from every other header: the brand is not
+     a link. Home is index.html, which a PA cannot use. */
+  #userbox { display: flex; align-items: center; gap: 12px; font-size: 13.5px; flex-wrap: wrap; justify-content: flex-end; }
+  #userbox .user-email { color: #c9d6e3; font-size: 11px; opacity: 0.7; white-space: nowrap; }
+  @media (max-width: 900px) { #userbox .user-email { display: none; } }
+  #profile-wrap { position: relative; }
+  button { font-family: inherit; font-size: 13px; border: none; border-radius: 6px; cursor: pointer; }
+  .btn-ghost { background: transparent; color: var(--navy-light); padding: 6px 10px; }
+  .btn-ghost:hover { background: #eef1f4; }
+  header .btn-ghost { color: #c9d6e3; display: flex; align-items: center; gap: 5px; }
+  header .btn-ghost:hover { background: rgba(255,255,255,0.14); color: #fff; }
+  .avatar-icon svg { width: 18px; height: 18px; display: block; }
+  .profile-dropdown {
+    position: absolute; right: 0; top: calc(100% + 8px); background: var(--card); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 28px rgba(20,48,77,0.18);
+    min-width: 210px; padding: 8px; display: flex; flex-direction: column; gap: 2px; z-index: 40; text-align: left;
+  }
+  .profile-dropdown .pd-role {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+    color: var(--muted); padding: 6px 10px 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px;
+  }
+  .profile-dropdown .btn-ghost { text-align: left; width: 100%; }
+
+  main { padding: 24px 28px 60px; max-width: 1180px; margin: 0 auto; }
+
+  .program-head { margin-bottom: 18px; }
+  .program-head h1 { margin: 0; font-size: 22px; color: var(--navy); }
+  .program-head .code { font-size: 12.5px; color: var(--muted); margin-top: 3px; letter-spacing: 0.4px; }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-bottom: 18px; }
+  .card h2 { margin: 0 0 4px; font-size: 14.5px; font-weight: 700; color: var(--navy); }
+  .card p.hint { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+  /* The application link. Greg (12/8/26) asked for it alongside the hours,
+     and it is already public and permanent -- /apply/<code> is on flyers --
+     so it is the one thing here a PA can hand to someone else. */
+  .apply-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .apply-url {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+    background: #f6f8f9; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+    overflow-wrap: anywhere; flex: 1 1 320px; min-width: 0;
+  }
+  .btn-primary { background: var(--accent); color: #fff; padding: 8px 14px; font-weight: 600; }
+  .btn-primary:hover { background: var(--accent-dark); }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted);
+    font-weight: 700; white-space: nowrap; border-bottom: 2px solid var(--border);
+  }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: none; }
+  .co-name { font-weight: 600; color: var(--navy); }
+  tfoot td { font-weight: 700; border-top: 2px solid var(--border); border-bottom: none; }
+
+  .pill {
+    display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+    text-transform: capitalize; background: #eef1f4; color: var(--navy-light); white-space: nowrap;
+  }
+  .pill-closed { background: #ece9e6; color: var(--muted); }
+
+  /* Remaining is the number a PA is actually reading this page for, so it is
+     the only one that changes colour -- and only at zero, which is the one
+     state that means something has to happen. */
+  .out { color: var(--danger); font-weight: 700; }
+
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 10px; line-height: 1.55; }
+  .empty { font-size: 13.5px; color: var(--muted); padding: 6px 0; }
+  #banner {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 24px; z-index: 60;
+    background: var(--navy); color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 13px;
+    box-shadow: 0 10px 28px rgba(20,48,77,0.28); max-width: 90vw;
+  }
+  #banner.error { background: var(--danger); }
+  #loading-view, #no-access-view { padding: 60px 28px; text-align: center; color: var(--navy); font-size: 15px; }
+  #no-access-view p { max-width: 460px; margin: 0 auto 10px; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<div id="loading-view"><div>Loading…</div></div>
+
+<div id="no-access-view" class="hidden">
+  <p><strong>This page is for Program Administrators.</strong></p>
+  <p>Your account does not administer a program, so there is nothing here to show you.</p>
+  <p><a href="index.html">Go to the dashboard</a></p>
+</div>
+
+<div id="app-view" class="hidden">
+  <header>
+    <div class="brand-row">
+      <span class="brand-badge"><img src="NCEG_Logo_transparent.png" alt="National Center for Economic Gardening" /></span>
+      <span class="brand-tagline">NCEG Dashboard</span>
+    </div>
+    <div id="userbox">
+      <span id="user-name"></span>
+      <span class="user-email" id="user-email" title="The account you are signed in as"></span>
+      <div id="profile-wrap">
+        <button class="btn-ghost" id="profile-btn" title="Account menu">
+          <span class="avatar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+          <span class="chevron">&#9662;</span>
+        </button>
+        <div id="profile-dropdown" class="profile-dropdown hidden">
+          <div class="pd-role" id="user-role"></div>
+          <button class="btn-ghost" id="change-password-btn">Change Password</button>
+          <button class="btn-ghost" id="signout-btn">Sign out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="programs"></main>
+</div>
+
+<script>
+  const SUPABASE_URL = "https://ezujkumaxevuevlxtrxd.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_AuMDgu7pOU9xkh-f9lhkkQ_YIiLuFTo";
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const PUBLIC_SITE_BASE = "https://dashboard.economicgardening.org/";
+
+  const $ = (id) => document.getElementById(id);
+  const escapeHtml = (str) => { const d = document.createElement("div"); d.textContent = str == null ? "" : String(str); return d.innerHTML; };
+
+  function roleLabel(role) {
+    return {
+      consultant: "Specialist", team_lead: "Team Lead", super_admin: "Admin",
+      program_admin: "Program Administrator",
+    }[role] || role;
+  }
+
+  function redirectToLogin() {
+    const dest = location.pathname.split("/").pop() + location.search;
+    location.href = "index.html?return=" + encodeURIComponent(dest);
+  }
+
+  let bannerTimer = null;
+  function showBanner(msg, kind) {
+    let el = $("banner");
+    if (!el) { el = document.createElement("div"); el.id = "banner"; document.body.appendChild(el); }
+    el.textContent = msg;
+    el.className = kind === "error" ? "error" : "";
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => el.remove(), kind === "error" ? 6000 : 2600);
+  }
+
+  $("change-password-btn").addEventListener("click", () => { location.href = "reset_password.html"; });
+  $("signout-btn").addEventListener("click", async () => { await egSignOut(sb); redirectToLogin(); });
+  $("profile-btn").addEventListener("click", (e) => { e.stopPropagation(); $("profile-dropdown").classList.toggle("hidden"); });
+  document.addEventListener("click", (e) => { if (!$("profile-wrap").contains(e.target)) $("profile-dropdown").classList.add("hidden"); });
+
+  async function showSignedInEmail() {
+    const el = $("user-email");
+    if (!el) return;
+    try {
+      const { data } = await sb.auth.getUser();
+      const email = data && data.user && data.user.email;
+      if (email) el.textContent = email;
+    } catch (e) { /* non-essential -- the name and role still show */ }
+  }
+
+  // Greg (9/11/26) wanted the application links to look like something you
+  // could put on a flyer, so netlify.toml rewrites /apply/:code to the real
+  // form. Same function as program_application_links.html's, kept identical
+  // on purpose: these two pages must never hand out different links for the
+  // same program.
+  function applicationUrl(code) {
+    return `${PUBLIC_SITE_BASE}apply/${encodeURIComponent(String(code).toLowerCase())}`;
+  }
+
+  const prettyDate = (d) => d
+    ? new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    : "—";
+
+  // Hours are quarter-hours in practice, so 12 should read as 12 and 34.5 as
+  // 34.5 -- not 12.00, and not 34.5000 the way the numeric comes back.
+  const hrs = (n) => {
+    const v = Number(n || 0);
+    return (Math.round(v * 100) / 100).toString();
+  };
+
+  function renderPrograms(programs) {
+    const host = $("programs");
+    if (!programs || !programs.length) {
+      host.innerHTML = `<div class="card"><p class="empty">No program is linked to this account yet. Let us know and we will set it up.</p></div>`;
+      return;
+    }
+
+    host.innerHTML = programs.map((p) => {
+      const url = applicationUrl(p.code);
+      const engagements = p.engagements || [];
+      const total = engagements.reduce((acc, e) => ({
+        allotted: acc.allotted + Number(e.hours_allotted || 0),
+        spent: acc.spent + Number(e.hours_spent || 0),
+        remaining: acc.remaining + Number(e.hours_remaining || 0),
+      }), { allotted: 0, spent: 0, remaining: 0 });
+
+      const rows = engagements.length ? engagements.map((e) => {
+        const closed = String(e.status || "").toLowerCase() === "closed";
+        const remaining = Number(e.hours_remaining || 0);
+        return `
+          <tr>
+            <td class="co-name">${escapeHtml(e.name)}</td>
+            <td><span class="pill${closed ? " pill-closed" : ""}">${escapeHtml(String(e.status || "—").replace(/_/g, " "))}</span></td>
+            <td>${escapeHtml(prettyDate(e.date_accepted))}</td>
+            <td>${escapeHtml(prettyDate(e.research_due_date))}</td>
+            <td class="num">${escapeHtml(hrs(e.hours_allotted))}</td>
+            <td class="num">${escapeHtml(hrs(e.hours_spent))}</td>
+            <td class="num${remaining <= 0 ? " out" : ""}">${escapeHtml(hrs(remaining))}</td>
+          </tr>`;
+      }).join("") : `<tr><td colspan="7" class="empty">No engagements yet.</td></tr>`;
+
+      return `
+        <div class="program-head">
+          <h1>${escapeHtml(p.name)}</h1>
+          <div class="code">${escapeHtml(p.code || "")}</div>
+        </div>
+
+        <div class="card">
+          <h2>Client application link</h2>
+          <p class="hint">Permanent, and safe to share. Send it to any company you want to put
+             forward for Economic Gardening &mdash; they fill in the application and it comes
+             straight to us.</p>
+          <div class="apply-row">
+            <span class="apply-url" id="apply-url-${escapeHtml(p.id)}">${escapeHtml(url)}</span>
+            <button type="button" class="btn-primary" data-copy="${escapeHtml(url)}">Copy link</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Engagements and hours</h2>
+          <p class="hint">Every company in your program, and where each one stands on hours.</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Company</th>
+                  <th>Status</th>
+                  <th>Accepted</th>
+                  <th>Research due</th>
+                  <th class="num">Allotted</th>
+                  <th class="num">Used</th>
+                  <th class="num">Remaining</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+              ${engagements.length ? `
+              <tfoot>
+                <tr>
+                  <td colspan="4">${engagements.length} engagement${engagements.length === 1 ? "" : "s"}</td>
+                  <td class="num">${escapeHtml(hrs(total.allotted))}</td>
+                  <td class="num">${escapeHtml(hrs(total.spent))}</td>
+                  <td class="num">${escapeHtml(hrs(total.remaining))}</td>
+                </tr>
+              </tfoot>` : ""}
+            </table>
+          </div>
+          <p class="note">Allotted is what the team has set aside for that engagement; Used is what
+             has been logged against it so far. Hours are logged as the work happens, so Used can
+             move during the month.</p>
+        </div>`;
+    }).join("");
+
+    host.querySelectorAll("[data-copy]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(b.dataset.copy);
+          const was = b.textContent;
+          b.textContent = "Copied";
+          setTimeout(() => { b.textContent = was; }, 1500);
+        } catch (e) {
+          // Nothing to fall back to but the text itself, which is on screen
+          // next to the button and selectable.
+          showBanner("Couldn't copy automatically — select the link and copy it.", "error");
+        }
+      });
+    });
+  }
+
+  async function afterSignIn() {
+    const { data: { user } } = await sb.auth.getUser();
+    if (!user) return redirectToLogin();
+
+    const { data: profile, error } = await sb
+      .from("users").select("id, full_name, role, email").eq("id", user.id).single();
+    // Rewrites profile.role to the effective one before anything reads it, and
+    // puts the "Viewing as" chip and its exit button in the header when an
+    // Admin has switched into this view. See role_view.js.
+    if (profile) await EGRoleView.mount(sb, profile);
+    // A failed read is not proof the account has no profile; only a real
+    // "no such row" signs anyone out. See egShouldSignOut in role_view.js.
+    if (error || !profile) {
+      if (!egShouldSignOut(error)) { egAuthTrouble(error); return; }
+      await egSignOut(sb); redirectToLogin(); return;
+    }
+
+    // A Super Admin is allowed in so the page can be checked without a second
+    // login -- get_program_admin_view() lets them through for the same reason.
+    // Everyone else gets told plainly rather than shown an empty page.
+    if (profile.role !== "program_admin" && profile.role !== "super_admin") {
+      $("loading-view").classList.add("hidden");
+      $("no-access-view").classList.remove("hidden");
+      return;
+    }
+
+    $("loading-view").classList.add("hidden");
+    $("app-view").classList.remove("hidden");
+    $("user-name").textContent = profile.full_name || "";
+    $("user-role").textContent = roleLabel(profile.role);
+    showSignedInEmail();
+
+    const { data, error: rpcErr } = await sb.rpc("get_program_admin_view");
+    if (rpcErr) {
+      showBanner("Couldn't load your program: " + rpcErr.message, "error");
+      return;
+    }
+    // The function returns one row with one jsonb column, and null rather
+    // than [] when the account is linked to no program at all.
+    const row = Array.isArray(data) ? data[0] : data;
+    renderPrograms((row && row.programs) || []);
+  }
+
+  sb.auth.getSession().then(({ data: { session } }) => {
+    if (session) afterSignIn(); else redirectToLogin();
+  });
+</script>
+</body>
+</html>

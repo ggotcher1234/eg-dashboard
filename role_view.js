@@ -31,7 +31,13 @@
 (function () {
   "use strict";
 
-  var LABEL = { super_admin: "Admin", team_lead: "Team Lead", consultant: "Specialist" };
+  var LABEL = {
+    super_admin: "Admin", team_lead: "Team Lead", consultant: "Specialist",
+    // Greg (12/9/26): Program Administrators are not roster members and have
+    // one page of their own, so the only way to see what one sees is to
+    // switch into the view -- the same reason this file exists.
+    program_admin: "Program Administrator",
+  };
   // Greg (10/6/26): "i will rarely use the team lead and specialist views.
   // just for a few troubleshooting or to create training videos." A short
   // timer was protection against a forgotten override -- but a deliberate,
@@ -176,7 +182,10 @@
     var box = document.createElement("div");
     box.className = "pd-viewas";
     box.innerHTML = '<div class="pd-viewas-label">View as</div>';
-    ["super_admin", "team_lead", "consultant"].forEach(function (r) {
+    // Program Administrator is last because it is the outlier: the other
+    // three are people on the Roster, and switching into this one lands you
+    // on program_dashboard.html, which is the only page a PA can open.
+    ["super_admin", "team_lead", "consultant", "program_admin"].forEach(function (r) {
       var b = document.createElement("button");
       b.type = "button";
       b.textContent = LABEL[r];

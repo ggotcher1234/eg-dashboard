@@ -361,6 +361,29 @@
   }
   .pd-extra textarea:focus { outline: none; border-color: var(--navy-light); }
   .pd-extra textarea[readonly] { background: var(--note-bg); color: var(--muted); }
+  /* The Program Administrator's login controls (Greg, 12/9/26). A strip of
+     its own under the person row, not an eighth cell in it: that row is a
+     fixed seven-column grid and another cell would push every header out of
+     line. Only ever rendered on the person ticked PA. */
+  .pd-access {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 9px 10px 11px; background: #fbfcfa; border-top: 1px solid var(--border);
+  }
+  .pd-access-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+  .pd-access-state { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+  .pd-access-on { background: #e7eee0; color: var(--accent-dark); }
+  .pd-access-off { background: #fdf2f1; color: var(--danger); }
+  .pd-access-none { background: #eef1f4; color: var(--muted); }
+  .pd-access-btn {
+    background: #fff; border: 1px solid var(--border); color: var(--navy); cursor: pointer;
+    font-size: 12px; font-family: inherit; padding: 5px 11px; border-radius: 6px;
+  }
+  .pd-access-btn:hover { background: var(--note-bg); border-color: var(--navy-light); }
+  .pd-access-btn:disabled { opacity: 0.55; cursor: default; }
+  .pd-access-go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .pd-access-go:hover { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
+  .pd-access-danger:hover { background: #fdf2f1; border-color: var(--danger); color: var(--danger); }
+  .pd-access-note { font-size: 11.5px; color: var(--muted); flex: 1 1 260px; min-width: 0; line-height: 1.45; }
   .pd-row-del { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 3px 6px; border-radius: 5px; justify-self: end; }
   .pd-row-del:hover { background: #fdf2f1; color: var(--danger); }
   .pd-empty { padding: 14px 12px; font-size: 12.5px; color: var(--muted); background: #fff; }
@@ -1085,10 +1108,94 @@
       return;
     }
     allPartners = data;
-    await Promise.all([loadContacts(), loadPartnerRefCounts()]);
+    await Promise.all([loadContacts(), loadPartnerRefCounts(), loadProgramAdminAccounts()]);
     renderTable();
     applyProgramDeepLink();
     applyActionDeepLink();
+  }
+
+  // Every Access-strip button goes through the same edge function the Roster
+  // uses -- it is the only place the service role key is allowed to live, and
+  // it already knows how to create an account, mail a set-password link, and
+  // ban or unban a sign-in. The PA-specific part is the partner_id on create
+  // and the letter it picks, both of which live in that function.
+  async function callAdminFn(method, payload) {
+    const { data: { session } } = await sb.auth.getSession();
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-create-team-member`, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${session.access_token}`,
+        "apikey": SUPABASE_ANON_KEY,
+      },
+      body: JSON.stringify(payload),
+    });
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(result.error || "That didn't go through.");
+    return result;
+  }
+
+  function wireProgramAdminAccess(partnerId) {
+    // One helper for all four buttons: they differ only in what they call and
+    // what they say afterwards, and every one of them has to survive a slow
+    // network without being pressed twice.
+    const act = (selector, run, working) => {
+      document.querySelectorAll(selector).forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const was = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = working;
+          try {
+            await run(btn);
+            await Promise.all([loadContacts(), loadProgramAdminAccounts()]);
+            renderTable();
+            renderProgramDetailModal(partnerId);
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = was;
+            showBanner(e.message, "error");
+          }
+        });
+      });
+    };
+
+    act("[data-pa-create]", async (btn) => {
+      const c = allContacts.find((x) => x.id === btn.dataset.paCreate);
+      if (!c) throw new Error("That contact is no longer on file.");
+      const email = String(c.email || "").trim();
+      const name = String(c.name || "").trim();
+      if (!name) throw new Error("Give this person a name first -- it is what the invitation greets them by.");
+      // Two calls, not one: the function creates the account silently (that is
+      // what the Roster's Add does), and the invite is a separate PATCH. Doing
+      // them together here means nobody has to remember the second step.
+      const created = await callAdminFn("POST", {
+        email, full_name: name, title: (c.title || "").trim() || null,
+        role: "program_admin", partner_id: c.partner_id,
+      });
+      if (!created.id) throw new Error("The account was not created.");
+      await callAdminFn("PATCH", { user_id: created.id, invite: true });
+      showBanner(`${name} can now sign in \u2014 their set-password link is on its way to ${email}.`, "success");
+    }, "Creating\u2026");
+
+    act("[data-pa-invite]", async (btn) => {
+      const r = await callAdminFn("PATCH", { user_id: btn.dataset.paInvite, invite: true });
+      showBanner(`Invitation resent to ${r.invited || "them"}.`, "success");
+    }, "Sending\u2026");
+
+    act("[data-pa-revoke]", async (btn) => {
+      // Revoke is the Roster's archive: it bans the sign-in and keeps the
+      // record. Nothing is deleted, and Restore puts it back.
+      if (!confirm("Revoke this Program Administrator's access?\n\nThey will not be able to sign in. Nothing is deleted and you can restore it later.")) {
+        throw new Error("Nothing was changed.");
+      }
+      await callAdminFn("PATCH", { user_id: btn.dataset.paRevoke, archived: true });
+      showBanner("Access revoked. They can no longer sign in.", "success");
+    }, "Revoking\u2026");
+
+    act("[data-pa-restore]", async (btn) => {
+      await callAdminFn("PATCH", { user_id: btn.dataset.paRestore, archived: false });
+      showBanner("Access restored.", "success");
+    }, "Restoring\u2026");
   }
 
   // Rita (8/21/26): clicking a Program in the Home page's global search
@@ -1124,6 +1231,44 @@
       return;
     }
     allContacts = data;
+  }
+
+  // ---------- Program Administrator logins (Greg, 12/9/26) ----------
+  // "only the PA's will get a login. they need to be able to view the accounts
+  // whenever they want. they won't show up on the roster so we'll have to
+  // create a mechanism somewhere to invite them and provide other login
+  // maintenance."
+  //
+  // Here is that somewhere. A PA account is deliberately not a Roster member --
+  // it never appears in team_directory.html -- so the only sane place to manage
+  // it is the Program it belongs to, on the row that already says who the
+  // Program Administrator is.
+  //
+  // Matched to the contact by email rather than by an id on the contact row:
+  // the account and the contact are two different records of the same person,
+  // and the address is the thing they are guaranteed to share, because it is
+  // what the person signs in with.
+  let paAccounts = [];
+
+  async function loadProgramAdminAccounts() {
+    const { data, error } = await sb
+      .from("program_admin_partners")
+      .select("user_id, partner_id, users(id, email, full_name, archived_at)");
+    // Not fatal. Everything else on this page works without it; only the
+    // Access strip goes quiet, and it says so rather than offering a button
+    // that would be deciding from stale information.
+    if (error) { paAccounts = null; return; }
+    paAccounts = data || [];
+  }
+
+  function paAccountFor(c) {
+    if (!paAccounts) return null;
+    const email = String(c.email || "").trim().toLowerCase();
+    if (!email) return null;
+    const hit = paAccounts.find((r) =>
+      r.partner_id === c.partner_id &&
+      String((r.users && r.users.email) || "").trim().toLowerCase() === email);
+    return hit ? hit.users : null;
   }
 
   function contactsForPartner(partnerId) {
@@ -1215,6 +1360,45 @@
       </div>
     </div>`;
 
+  // Shown only on the person who is ticked PA, because it is the only person
+  // it can act on. A full-width strip under the row rather than another cell:
+  // the row above is a fixed seven-column grid and an eighth cell would push
+  // every header out of line.
+  function accessStrip(c) {
+    if (!c.is_program_administrator || !isSuperAdmin) return "";
+    if (paAccounts === null) {
+      return `<div class="pd-access"><span class="pd-access-note">Couldn\u2019t check whether this person has a login. Reload the page to try again.</span></div>`;
+    }
+    const email = String(c.email || "").trim();
+    if (!email) {
+      return `<div class="pd-access"><span class="pd-access-note">Add an email address above before giving this person a login \u2014 it is what they sign in with.</span></div>`;
+    }
+    const acct = paAccountFor(c);
+    if (!acct) {
+      return `<div class="pd-access">
+        <span class="pd-access-label">Dashboard access</span>
+        <span class="pd-access-state pd-access-none">No login</span>
+        <button type="button" class="pd-access-btn pd-access-go" data-pa-create="${c.id}">Give access</button>
+        <span class="pd-access-note">Creates a login for ${escapeHtml(email)} and emails them a set-your-password link. They will see this Program\u2019s engagements and hours, and nothing else.</span>
+      </div>`;
+    }
+    if (acct.archived_at) {
+      return `<div class="pd-access">
+        <span class="pd-access-label">Dashboard access</span>
+        <span class="pd-access-state pd-access-off">Revoked</span>
+        <button type="button" class="pd-access-btn" data-pa-restore="${acct.id}">Restore access</button>
+        <span class="pd-access-note">Their login still exists but cannot sign in.</span>
+      </div>`;
+    }
+    return `<div class="pd-access">
+      <span class="pd-access-label">Dashboard access</span>
+      <span class="pd-access-state pd-access-on">Active</span>
+      <button type="button" class="pd-access-btn" data-pa-invite="${acct.id}">Resend invite</button>
+      <button type="button" class="pd-access-btn pd-access-danger" data-pa-revoke="${acct.id}">Revoke</button>
+      <span class="pd-access-note">Signed in as ${escapeHtml(acct.email || email)}.</span>
+    </div>`;
+  }
+
   // The tickboxes for one person.
   function rolesCell(c) {
     const bind = (field, on) =>
@@ -1250,6 +1434,7 @@
         ${isSuperAdmin ? `<button type="button" class="pd-row-del" data-delete-contact-id="${c.id}" title="Remove this person">&times;</button>` : "<span></span>"}
       </div>
       ${extraRow(c)}
+      ${accessStrip(c)}
     </div>`;
   }
 
@@ -1826,6 +2011,8 @@
         renderProgramDetailModal(c ? c.partner_id : partnerId);
       });
     });
+
+    wireProgramAdminAccess(partnerId);
 
     document.querySelectorAll("[data-delete-contact-id]").forEach((btn) => {
       btn.addEventListener("click", async () => {

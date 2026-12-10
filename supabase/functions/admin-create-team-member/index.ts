@@ -9,8 +9,9 @@
 // member's login account AND their directory profile row, in one step,
 // with no email sent (matches "stealth dev mode" — nobody gets notified).
 //
-// Role can be 'consultant', 'team_lead', or 'super_admin' -- creating a
-// new Super Admin this way is intentionally allowed (Greg, 8/17/26): the
+// Role can be 'consultant', 'team_lead', 'super_admin' or 'program_admin'
+// -- creating a new Super Admin this way is intentionally allowed (Greg,
+// 8/17/26): the
 // caller must already BE a Super Admin to reach this function at all (see
 // the check below), so a Super Admin minting another Super Admin is a
 // trusted, in-bounds action, not a privilege-escalation hole. Before this
@@ -37,6 +38,11 @@
 //   signed-in Super Admin's own session token — never the service role key,
 //   which never leaves this function.
 //
+//   Also econ_dev_partners_admin.html's Access controls, which invite,
+//   re-invite and revoke Program Administrators. Those accounts are NOT
+//   roster members and never appear in team_directory.html, which is why
+//   they are managed from the partner they belong to instead.
+//
 // ARCHIVE / RESTORE (PATCH with { user_id, archived: true | false })
 //   Greg (9/23/26): "we will never delete just archive... archived members
 //   will lose all access to any EG information... i do not want anyone to have
@@ -55,7 +61,8 @@
 //   Nothing is deleted. Assignments and logged hours stay exactly where they
 //   are, so past invoices and Team & Hours rows still resolve the name.
 //   Restore is the same call with archived: false -- it clears both columns
-//   and lifts the ban.
+//   and lifts the ban. This is also how a Program Administrator's access is
+//   revoked and given back.
 //
 //   Two refusals, both about not locking the org out of itself: an admin
 //   cannot archive their own account, and the last active super_admin cannot
@@ -105,7 +112,11 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-const VALID_ROLES = ["consultant", "team_lead", "super_admin"];
+// Greg (12/9/26): Program Administrators get a real login. They are NOT
+// roster members -- they never appear in team_directory.html -- so they are
+// created here with a partner_id, which is the only thing that decides what
+// they can see. See the create branch below.
+const VALID_ROLES = ["consultant", "team_lead", "super_admin", "program_admin"];
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -300,7 +311,7 @@ Deno.serve(async (req: Request) => {
 
         const { data: target, error: targetErr } = await adminClient
           .from("users")
-          .select("email, full_name, archived_at")
+          .select("email, full_name, archived_at, role")
           .eq("id", targetId)
           .single();
         if (targetErr || !target) {
@@ -343,6 +354,25 @@ Deno.serve(async (req: Request) => {
         )];
 
         const firstName = String(target.full_name || "").trim().split(/\s+/)[0] || "there";
+
+        // Greg (12/9/26): a Program Administrator gets a different letter.
+        // The roster version sends people to the ROSTER tab to fill in a
+        // profile and tick their specializations, and on to the Specialist
+        // and Team Lead FAQs -- none of which a PA has or needs. What a PA
+        // needs is the one page they can open and what is on it.
+        const isProgramAdmin = target.role === "program_admin";
+        let partnerLabel = "your program";
+        if (isProgramAdmin) {
+          const { data: paPartners } = await adminClient
+            .from("program_admin_partners")
+            .select("econ_dev_companies(name)")
+            .eq("user_id", targetId);
+          const names = (paPartners ?? [])
+            .map((r: { econ_dev_companies: { name: string | null } | null }) =>
+              (r.econ_dev_companies?.name ?? "").trim())
+            .filter(Boolean);
+          if (names.length) partnerLabel = names.join(", ");
+        }
         const inviteRes = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
@@ -351,7 +381,9 @@ Deno.serve(async (req: Request) => {
             reply_to: "egdashboard@economicgardening.org",
             to: [target.email],
             cc,
-            subject: "Welcome to the NCEG Dashboard",
+            subject: isProgramAdmin
+              ? "Your access to the NCEG Dashboard"
+              : "Welcome to the NCEG Dashboard",
             // Chris, via Greg (10/24/26), supplied this wording and shape:
             // one opening line and then five numbered steps. It replaces
             // eight paragraphs that had each been added for a good reason
@@ -366,6 +398,19 @@ Deno.serve(async (req: Request) => {
             // engagement.
             html: `
               <p>Hi ${escapeHtml(firstName)},</p>
+              ${isProgramAdmin ? `
+              <p>You have been given access to the NCEG Dashboard, where we run the Economic
+                 Gardening engagements for ${escapeHtml(partnerLabel)}. Your account is ready; you
+                 just need a password.</p>
+              <ol style="padding-left:20px; line-height:1.7;">
+                <li><a href="${escapeHtml(actionLink)}" style="font-weight:700;">Set your password</a>
+                    &nbsp;&mdash; do this one first, today: the link is single-use and stops working after a while.</li>
+                <li>Bookmark this: <a href="${escapeHtml(siteUrl)}/program_dashboard.html" style="font-weight:700;">${escapeHtml(siteUrl)}/program_dashboard.html</a></li>
+                <li>Sign in with this email address: <strong>${escapeHtml(String(target.email))}</strong></li>
+                <li>You will see every engagement in your program with the hours allotted, used and
+                    remaining on each, and your program&rsquo;s own client application link to pass
+                    along to companies you want to put forward.</li>
+              </ol>` : `
               <p>Welcome aboard &ndash; you have been added to the NCEG Dashboard, where we run our
                  Economic Gardening engagements. Your account is ready; you just need a password.</p>
               <ol style="padding-left:20px; line-height:1.7;">
@@ -388,7 +433,7 @@ Deno.serve(async (req: Request) => {
                     <a href="${escapeHtml(siteUrl)}/faq_specialists.html"><strong>Specialists</strong></a>
                     &nbsp;&middot;&nbsp;
                     <a href="${escapeHtml(siteUrl)}/faq_team_leads.html"><strong>Team Leads</strong></a></li>
-              </ol>
+              </ol>`}
               <!-- Chris: "We can delete the time limit for changing
                    passwords." The limit is not ours to delete -- it is the
                    project's Email OTP Expiration in Supabase Auth, which
@@ -457,7 +502,24 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Email, full name, and role are required." }, 400);
     }
     if (!VALID_ROLES.includes(role)) {
-      return jsonResponse({ error: "Role must be 'consultant', 'team_lead', or 'super_admin'." }, 400);
+      return jsonResponse({ error: "Role must be 'consultant', 'team_lead', 'super_admin', or 'program_admin'." }, 400);
+    }
+
+    // A Program Administrator belongs to a program, not to the roster, so the
+    // partner is required and is checked BEFORE an auth account exists --
+    // a bad id should not leave a login behind to clean up.
+    const partner_id = (body.partner_id || "").trim() || null;
+    let partnerName = "";
+    if (role === "program_admin") {
+      if (!partner_id) {
+        return jsonResponse({ error: "A Program Administrator needs a program (partner_id)." }, 400);
+      }
+      const { data: partner, error: partnerErr } = await adminClient
+        .from("econ_dev_companies").select("id, name").eq("id", partner_id).single();
+      if (partnerErr || !partner) {
+        return jsonResponse({ error: "That program could not be found." }, 400);
+      }
+      partnerName = partner.name || "";
     }
 
     const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
@@ -469,6 +531,19 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: createErr?.message || "Couldn't create the account." }, 400);
     }
 
+    // A Program Administrator gets the caller's organization_id like anyone
+    // else -- users.organization_id is NOT NULL, so there is no choice -- and
+    // it is not what keeps them out of everything.
+    //
+    // is_org_member(organization_id) is the one RLS helper that never looked
+    // at role, and nine policies call it: every partner's budget, hourly rate
+    // and set-up fee; every partner contact at all 38 programs; the whole team
+    // roster; specialties, resource templates and org settings. It now
+    // excludes 'program_admin' outright, so the role is what closes those, not
+    // a null column somebody could fill in later by hand. These pages ship the
+    // anon key in their source, so RLS is the only wall there is.
+    //
+    // What a PA can see comes from get_program_admin_view() and nowhere else.
     const { error: insertErr } = await adminClient.from("users").insert({
       id: created.user.id,
       organization_id: callerProfile.organization_id,
@@ -489,6 +564,22 @@ Deno.serve(async (req: Request) => {
       // so a retry with the same email doesn't collide with "already exists".
       await adminClient.auth.admin.deleteUser(created.user.id);
       return jsonResponse({ error: insertErr.message }, 400);
+    }
+
+    // The link that decides what this PA can see. Without it the account
+    // signs in and sees an empty program list, so a failure here rolls the
+    // whole thing back rather than leaving a login that looks broken.
+    if (role === "program_admin") {
+      const { error: linkRowErr } = await adminClient.from("program_admin_partners").insert({
+        user_id: created.user.id,
+        partner_id,
+        created_by: userData.user.id,
+      });
+      if (linkRowErr) {
+        await adminClient.from("users").delete().eq("id", created.user.id);
+        await adminClient.auth.admin.deleteUser(created.user.id);
+        return jsonResponse({ error: `Couldn't link them to ${partnerName}: ${linkRowErr.message}` }, 400);
+      }
     }
 
     return jsonResponse({ id: created.user.id });

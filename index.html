@@ -1239,7 +1239,10 @@
   }
 
   function roleLabel(role) {
-    return { consultant: "Specialist", team_lead: "Team Lead", super_admin: "Admin" }[role] || role;
+    return {
+      consultant: "Specialist", team_lead: "Team Lead", super_admin: "Admin",
+      program_admin: "Program Administrator",
+    }[role] || role;
   }
   const escapeHtml = (str) => { const d = document.createElement("div"); d.textContent = str == null ? "" : String(str); return d.innerHTML; };
   const PROJECT_STATUS_LABELS = { accepted: "Accepted", in_progress: "In Progress", on_hold: "On Hold", closed: "Closed" };
@@ -1478,6 +1481,19 @@
     }
 
     currentUser = profile;
+
+    // Greg (12/9/26): a Program Administrator has exactly one page, and it is
+    // not this one. is_org_member() excludes their role, which is what keeps
+    // every other partner's budget and the whole roster out of reach, so
+    // nearly everything the home dashboard loads would come back empty or
+    // refused.
+    // Sent on before any of that runs, and before the return= handling below,
+    // so a PA who followed a link to some other page still lands somewhere
+    // that works rather than back at a page that would refuse them.
+    if (profile.role === "program_admin") {
+      location.replace("program_dashboard.html");
+      return;
+    }
 
     // Other pages now redirect here to sign in rather than showing their own
     // login form (single central login). If we were sent here that way,
