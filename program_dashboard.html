@@ -394,8 +394,9 @@
     return `${PUBLIC_SITE_BASE}apply/${encodeURIComponent(String(code).toLowerCase())}`;
   }
 
-  // research_due_date is a plain date; started_at is a timestamp. Noon on a
-  // bare date string keeps it from sliding a day west of UTC.
+  // started_at and closed_at are timestamps; a bare date string would get
+  // noon so it cannot slide a day west of UTC. Both forms handled, since the
+  // columns have changed shape twice now.
   const prettyDate = (d) => {
     if (!d) return "—";
     const dt = String(d).length === 10 ? new Date(d + "T12:00:00") : new Date(d);
@@ -428,20 +429,35 @@
     name:              (e) => String(e.name || "").toLowerCase(),
     project_status:    (e) => { const r = STATUS_RANK[String(e.project_status || "")]; return r === undefined ? 9 : r; },
     started_at:        (e) => (e.started_at ? new Date(e.started_at).getTime() : null),
-    research_due_date: (e) => (e.research_due_date ? new Date(e.research_due_date + "T12:00:00").getTime() : null),
+    closed_at:         (e) => (e.closed_at ? new Date(e.closed_at).getTime() : null),
     hours_allotted:    (e) => Number(e.hours_allotted || 0),
     hours_spent:       (e) => Number(e.hours_spent || 0),
     hours_remaining:   (e) => Number(e.hours_remaining || 0),
   };
 
-  const COLUMNS = [
-    { key: "name",              label: "Company",      dir: 1  },
-    { key: "started_at",        label: "Started",      dir: -1 },
-    { key: "research_due_date", label: "Research due", dir: 1  },
-    { key: "hours_allotted",    label: "Allotted",     dir: -1, num: true },
-    { key: "hours_spent",       label: "Used",         dir: -1, num: true },
-    { key: "hours_remaining",   label: "Remaining",    dir: 1,  num: true },
+  // Chris and Rita, 12/11/26: "Remove Column: Research Due Date (rarely used
+  // by team leads)", "Add Column: Closed Date (for completed engagements)",
+  // and "Used -> Spent (to match Podio terminology)".
+  //
+  // Research Due was populated on 4 of 33 engagements, so it was mostly
+  // dashes -- the same dead weight the Accepted column was. Closed Date only
+  // means anything on a closed engagement, so it appears in that view alone
+  // rather than adding a column of dashes to the other two.
+  const BASE_COLUMNS = [
+    { key: "name",            label: "Company",   dir: 1  },
+    { key: "started_at",      label: "Started",   dir: -1 },
+    { key: "hours_allotted",  label: "Allotted",  dir: -1, num: true },
+    { key: "hours_spent",     label: "Spent",     dir: -1, num: true },
+    { key: "hours_remaining", label: "Remaining", dir: 1,  num: true },
   ];
+  const CLOSED_COLUMN = { key: "closed_at", label: "Closed", dir: -1 };
+
+  function columnsFor(status) {
+    if (status !== "closed") return BASE_COLUMNS;
+    const c = BASE_COLUMNS.slice();
+    c.splice(2, 0, CLOSED_COLUMN);   // straight after Started
+    return c;
+  }
 
   // Per-program, because a Program Administrator can cover more than one and
   // a search typed into one table should not reorder another.
@@ -482,15 +498,24 @@
     });
   }
 
+  function headsHtml(p) {
+    return columnsFor(viewFor(p.id).status).map((c) => `
+                  <th class="sortable${c.num ? " num" : ""}" data-key="${c.key}" data-default-dir="${c.dir}" scope="col">
+                    <button type="button">${escapeHtml(c.label)}<span class="arrow">&#9650;</span></button>
+                  </th>`).join("");
+  }
+
   function rowsHtml(p) {
     const list = visibleRows(p);
     if (!list.length) {
       const v = viewFor(p.id);
       const view = STATUS_VIEWS.find((x) => x.key === v.status);
-      return `<tr><td colspan="6" class="empty">${v.q.trim()
+      return `<tr><td colspan="${columnsFor(v.status).length}" class="empty">${v.q.trim()
         ? "No company here matches &ldquo;" + escapeHtml(v.q.trim()) + "&rdquo;."
         : escapeHtml((view && view.empty) || "Nothing here.")}</td></tr>`;
     }
+    const cols = columnsFor(viewFor(p.id).status);
+    const showClosed = cols.some((c) => c.key === "closed_at");
     return list.map((e) => {
       const remaining = Number(e.hours_remaining || 0);
       return `
@@ -505,7 +530,7 @@
                 : escapeHtml(e.name);
             })()}</td>
             <td>${escapeHtml(prettyDate(e.started_at))}</td>
-            <td>${escapeHtml(prettyDate(e.research_due_date))}</td>
+            ${showClosed ? `<td>${escapeHtml(prettyDate(e.closed_at))}</td>` : ""}
             <td class="num">${escapeHtml(hrs(e.hours_allotted))}</td>
             <td class="num">${escapeHtml(hrs(e.hours_spent))}</td>
             <td class="num${remaining <= 0 ? " out" : ""}">${escapeHtml(hrs(remaining))}</td>
@@ -529,9 +554,11 @@
     const label = list.length === all
       ? `${all} engagement${all === 1 ? "" : "s"}`
       : `${list.length} of ${all} engagements`;
+    // The label spans everything that is not an hours column.
+    const labelSpan = columnsFor(v.status).length - 3;
     return `
                 <tr>
-                  <td colspan="3">${escapeHtml(label)}</td>
+                  <td colspan="${labelSpan}">${escapeHtml(label)}</td>
                   <td class="num">${escapeHtml(hrs(t.allotted))}</td>
                   <td class="num">${escapeHtml(hrs(t.spent))}</td>
                   <td class="num">${escapeHtml(hrs(t.remaining))}</td>
@@ -544,6 +571,10 @@
     const v = viewFor(p.id);
     const card = document.querySelector(`[data-program="${p.id}"]`);
     if (!card) return;
+    // The Closed view carries an extra column, so the header is rebuilt with
+    // the body rather than written once -- and its sort buttons rewired.
+    const head = card.querySelector("thead tr");
+    if (head) { head.innerHTML = headsHtml(p); wireSortHeaders(p, card); }
     card.querySelector("tbody").innerHTML = rowsHtml(p);
     card.querySelector("tfoot").innerHTML = footHtml(p);
     card.querySelectorAll("th.sortable").forEach((th) => {
@@ -716,6 +747,20 @@
     card.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", () => removePerson(p, b)));
   }
 
+  function wireSortHeaders(p, card) {
+    card.querySelectorAll("th.sortable").forEach((th) => {
+      th.querySelector("button").addEventListener("click", () => {
+        const v = viewFor(p.id);
+        // Clicking the column you are already on reverses it; a new column
+        // starts the way that column is most useful -- newest date first,
+        // biggest number first, A-Z for a name.
+        if (v.key === th.dataset.key) v.dir = -v.dir;
+        else { v.key = th.dataset.key; v.dir = Number(th.dataset.defaultDir) || 1; }
+        refresh(p);
+      });
+    });
+  }
+
   function focusRow(p) {
     const card = document.querySelector(`[data-people="${p.id}"]`);
     const first = card && card.querySelector(".ppl-row input[data-f='name']");
@@ -807,10 +852,6 @@
 
     host.innerHTML = programs.map((p) => {
       const url = applicationUrl(p.code);
-      const heads = COLUMNS.map((c) => `
-                  <th class="sortable${c.num ? " num" : ""}" data-key="${c.key}" data-default-dir="${c.dir}" scope="col">
-                    <button type="button">${escapeHtml(c.label)}<span class="arrow">&#9650;</span></button>
-                  </th>`).join("");
 
       return `
         <div class="program-head">
@@ -860,7 +901,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr>${heads}</tr></thead>
+              <thead><tr>${headsHtml(p)}</tr></thead>
               <tbody>${rowsHtml(p)}</tbody>
               <tfoot>${footHtml(p)}</tfoot>
             </table>
@@ -902,22 +943,17 @@
       // thing somebody does here.
       card.querySelectorAll("[data-status-view]").forEach((b) => {
         b.addEventListener("click", () => {
-          viewFor(p.id).status = b.dataset.statusView;
+          const v = viewFor(p.id);
+          v.status = b.dataset.statusView;
+          // Closed is the only view with a Closed column. Leaving the sort
+          // pointed at it after switching away would sort by a column that
+          // is no longer on screen.
+          if (!columnsFor(v.status).some((c) => c.key === v.key)) { v.key = "name"; v.dir = 1; }
           refresh(p);
         });
       });
 
-      card.querySelectorAll("th.sortable").forEach((th) => {
-        th.querySelector("button").addEventListener("click", () => {
-          const v = viewFor(p.id);
-          // Clicking the column you are already on reverses it; a new column
-          // starts the way that column is most useful -- newest date first,
-          // biggest number first, A-Z for a name.
-          if (v.key === th.dataset.key) v.dir = -v.dir;
-          else { v.key = th.dataset.key; v.dir = Number(th.dataset.defaultDir) || 1; }
-          refresh(p);
-        });
-      });
+      wireSortHeaders(p, card);
 
       refresh(p);
     });
