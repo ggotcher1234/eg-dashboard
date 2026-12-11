@@ -547,45 +547,54 @@
      overlay here is one ancestor overflow rule away from being clipped
      with no error. Opening pushes the rest of the step down, which a form
      can afford. */
-  .cpick { position: relative; }
-  .cpick-toggle {
-    width: 100%; display: flex; align-items: center; gap: 8px;
-    padding: 8px 10px; background: #fff; color: var(--text);
-    border: 1px solid var(--border); border-radius: 6px;
-    font-family: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+  /* Greg (12/11/26): "the company info heading should say Copy on
+     Correspondence and have square checkboxes that can be checked just like
+     the ones on the application. it should roll up under the heading until
+     you click the heading and it roles down to show the checkboxes."
+     The rows below are the Application's .cc-row geometry and accent colour,
+     copied rather than approximated: this IS that list, and the two reading
+     differently is what sent people hunting for a second copy of it. */
+  .cpick-head {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    margin: 0 0 10px; padding: 0; border: 0; background: none; cursor: pointer;
+    font-family: inherit; font-size: 11px; font-weight: 700; text-align: left;
+    text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted);
   }
-  .cpick-toggle:hover { border-color: var(--accent); }
-  .cpick-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .cpick-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cpick-summary.is-empty { color: var(--muted); }
+  .cpick-head:hover { color: var(--text); }
+  .cpick-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+  .cpick-head-label { flex: none; }
+  .cpick-head-rule { flex: 1; height: 1px; background: var(--border); }
   .cpick-count {
-    flex: none; padding: 1px 7px; border-radius: 10px;
-    background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 600;
+    flex: none; padding: 1px 7px; border-radius: 999px;
+    background: var(--navy); color: #fff;
+    font-size: 10px; font-weight: 700; letter-spacing: 0;
   }
-  .cpick-caret { flex: none; color: var(--muted); font-size: 10px; }
-  .cpick.is-open .cpick-caret { transform: rotate(180deg); }
-  .cpick-panel {
-    margin-top: 4px; max-height: 232px; overflow-y: auto;
-    background: #fff; border: 1px solid var(--border); border-radius: 6px;
-  }
+  .cpick-caret { flex: none; font-size: 9px; transition: transform .12s ease; }
+  .cpick-head[aria-expanded="true"] .cpick-caret { transform: rotate(180deg); }
+  .cpick-note { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+  .cpick-list { display: flex; flex-direction: column; gap: 2px; }
   .cpick-row {
-    display: grid; grid-template-columns: 16px 1fr; column-gap: 9px;
-    padding: 7px 10px; cursor: pointer;
+    display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.4fr);
+    align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer;
   }
-  .cpick-row + .cpick-row { border-top: 1px solid #f0f2f4; }
   .cpick-row:hover { background: #f6f8f5; }
-  .cpick-row input { margin: 0; grid-row: 1 / span 2; align-self: center; }
-  .cpick-name { grid-column: 2; font-size: 13.5px; font-weight: 600; }
-  .cpick-name em { font-style: normal; font-weight: 500; font-size: 11.5px; color: var(--accent); }
+  /* The Program Administrator row: on, and not yours to turn off. Held apart
+     from the choices rather than looking like one of them (Greg, 9/25/26). */
+  .cpick-row-locked { background: #eef3f8; }
+  .cpick-row-locked:hover { background: #eef3f8; cursor: default; }
+  .cpick-row input { margin: 0; width: auto; accent-color: var(--navy); }
+  .cpick-row input:disabled { cursor: not-allowed; }
+  .cpick-name { font-size: 13px; font-weight: 600; color: var(--text); }
   .cpick-tag {
-    display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 9px;
-    background: #eef1ea; color: var(--accent); font-size: 10.5px; font-weight: 600;
-    text-transform: uppercase; letter-spacing: .03em; vertical-align: 1px;
+    display: inline-block; margin-left: 7px; padding: 1px 7px; border-radius: 999px;
+    background: #dbe6f0; color: var(--navy); font-size: 10px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.4px; vertical-align: middle;
   }
-  .cpick-row-locked { cursor: default; }
-  .cpick-row-locked:hover { background: transparent; }
-  .cpick-note { font-size: 12px; color: var(--muted); margin-bottom: 7px; }
-  .cpick-meta { grid-column: 2; font-size: 11.5px; color: var(--muted); }
+  .cpick-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 640px) {
+    .cpick-row { grid-template-columns: 18px minmax(0, 1fr); }
+    .cpick-meta { grid-column: 2; }
+  }
 
   /* Greg (8/31/26): "I need to be able to add a few people to cc list on
      an engagement -- one line per cc person with fields name title email."
@@ -1315,7 +1324,8 @@
                  goes looking for it: "Under the Company Info tab 'Contacts'
                  at the bottom is a duplicate of Rita's List". -->
             <div class="wizard-subcard">
-              <div class="subcard-title">Program Contacts</div>
+              <!-- No subcard-title here: the picker renders its own heading,
+                   because the heading is what rolls the list up and down. -->
               <div id="program-contacts-section"><div class="field-hint">Loading&hellip;</div></div>
             </div>
           </div>
@@ -3185,82 +3195,54 @@
   }
 
   // ---------- The tickbox picker ----------
-  // Greg (12/11/26): "we want the entire picklist for the program available
-  // here since all can now be copied. make it a dropdown list so it doesnt
-  // take up too much space and instead of add buttons use tickboxes to
-  // select additional cc people."
+  // Greg (12/11/26): "it should roll up under the heading until you click
+  // the heading and it roles down to show the checkboxes."
   //
-  // Replaces the chosen-list-plus-select-plus-Add control this had, whose
-  // height grew with the number of people picked.
+  // So the heading IS the control -- no separate toggle row underneath it,
+  // which would have been a second thing to click for the same job. Closed
+  // is one line; the count stays on the heading so you can see somebody is
+  // on the list without opening it.
   //
-  // Written as a shared helper when it served two sections. 210 merged them
-  // into one, and it stays general -- it takes a write callback rather than
-  // a column name -- because the next list of people to tick will want the
-  // same control, not a copy of it.
+  // Rows are the Application's, down to the navy accent colour and the
+  // three-column grid: Greg asked for checkboxes "just like the ones on the
+  // application" because this is literally that list, and the two reading
+  // differently is what had people looking for a second copy of it.
   //
-  // Ticks save one at a time and do NOT re-render the section: a reload
-  // would shut the panel, and nobody ticks only one name.
+  // Ticks save one at a time and do NOT re-render: a reload would roll the
+  // panel back up, and nobody ticks only one name.
   function renderContactPicker(container, opts) {
-    const { contacts, pickedIds, write, emptyText, failText, noteHtml, isLocked } = opts;
+    const { heading, contacts, pickedIds, write, failText, noteHtml, isLocked } = opts;
     const locked = (c) => (typeof isLocked === "function" ? isLocked(c) : false);
-    const pickedList = () => contacts.filter((c) => pickedIds.has(c.id));
-    // The PA badge already says "Program Administrator", and that is also
-    // the literal job title on a good number of these people, so showing
-    // both reads as a bug.
-    const metaFor = (c) => {
-      const title = (c.title || "").trim();
-      const dupe = c.is_program_administrator && title.toLowerCase() === "program administrator";
-      return [dupe ? "" : title, c.email, c.phone].filter(Boolean).map(escapeHtml).join(" · ");
-    };
-    const summaryText = () => {
-      const names = pickedList().map((c) => c.name);
-      return names.length ? names.join(", ") : emptyText;
-    };
+    const countPicked = () => contacts.filter((c) => pickedIds.has(c.id)).length;
 
     container.innerHTML = `
-      ${noteHtml || ""}
-      <div class="cpick">
-        <button type="button" class="cpick-toggle" aria-expanded="false">
-          <span class="cpick-summary${pickedList().length ? "" : " is-empty"}">${escapeHtml(summaryText())}</span>
-          <span class="cpick-count${pickedList().length ? "" : " hidden"}">${pickedList().length}</span>
-          <span class="cpick-caret">&#9662;</span>
-        </button>
-        <div class="cpick-panel hidden">
+      <button type="button" class="cpick-head" aria-expanded="false">
+        <span class="cpick-head-label">${escapeHtml(heading)}</span>
+        <span class="cpick-count${countPicked() ? "" : " hidden"}">${countPicked()}</span>
+        <span class="cpick-head-rule"></span>
+        <span class="cpick-caret">&#9662;</span>
+      </button>
+      <div class="cpick-body hidden">
+        ${noteHtml || ""}
+        <div class="cpick-list">
           ${contacts.map((c) => `
             <label class="cpick-row${locked(c) ? " cpick-row-locked" : ""}">
               <input type="checkbox" data-pick-id="${c.id}" ${pickedIds.has(c.id) ? "checked" : ""}${locked(c) ? " disabled" : ""} />
-              <span class="cpick-name">${escapeHtml(c.name)}${locked(c) ? ` <span class="cpick-tag">always copied</span>` : c.is_program_administrator ? " <em>Program Administrator</em>" : ""}</span>
+              <span class="cpick-name">${escapeHtml(c.name)}${locked(c) ? ` <span class="cpick-tag">always copied</span>` : ""}</span>
               <span class="cpick-meta">${metaFor(c) || "No email on file"}</span>
             </label>`).join("")}
         </div>
       </div>`;
 
-    const root = container.querySelector(".cpick");
-    const toggle = root.querySelector(".cpick-toggle");
-    const panel = root.querySelector(".cpick-panel");
+    const head = container.querySelector(".cpick-head");
+    const body = container.querySelector(".cpick-body");
 
-    function refreshSummary() {
-      const n = pickedList().length;
-      const sum = root.querySelector(".cpick-summary");
-      sum.textContent = summaryText();
-      sum.classList.toggle("is-empty", n === 0);
-      const badge = root.querySelector(".cpick-count");
-      badge.textContent = n;
-      badge.classList.toggle("hidden", n === 0);
-    }
+    head.addEventListener("click", () => {
+      const open = body.classList.toggle("hidden") === false;
+      head.setAttribute("aria-expanded", open ? "true" : "false");
+    });
 
-    function setOpen(open) {
-      panel.classList.toggle("hidden", !open);
-      root.classList.toggle("is-open", open);
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    }
-
-    toggle.addEventListener("click", () => setOpen(panel.classList.contains("hidden")));
-    // Clicking away just shuts it; every tick has already saved itself.
-    document.addEventListener("click", (e) => { if (!root.contains(e.target)) setOpen(false); });
-    root.addEventListener("keydown", (e) => { if (e.key === "Escape") { setOpen(false); toggle.focus(); } });
-
-    root.querySelectorAll("[data-pick-id]").forEach((box) => {
+    container.querySelectorAll("[data-pick-id]").forEach((box) => {
       box.addEventListener("change", async () => {
         const want = box.checked;
         box.disabled = true;
@@ -3274,9 +3256,20 @@
           return;
         }
         if (want) pickedIds.add(box.dataset.pickId); else pickedIds.delete(box.dataset.pickId);
-        refreshSummary();
+        const badge = container.querySelector(".cpick-count");
+        badge.textContent = countPicked();
+        badge.classList.toggle("hidden", countPicked() === 0);
       });
     });
+  }
+
+  // The PA badge already says "always copied", and "Program Administrator"
+  // is also the literal job title on a number of these people, so showing
+  // both reads as a bug.
+  function metaFor(c) {
+    const title = (c.title || "").trim();
+    const dupe = c.is_program_administrator && title.toLowerCase() === "program administrator";
+    return [dupe ? "" : title, c.email, c.phone].filter(Boolean).map(escapeHtml).join(" \u00b7 ");
   }
 
   // Who's on this engagement from the Program -- one tick, both flags.
@@ -3370,10 +3363,10 @@
       + ` Ticking someone copies them on this engagement's correspondence and puts them on the client's team list. Same list as the one at the end of the Application.`;
 
     renderContactPicker(container, {
+      heading: "Copy on Correspondence",
       contacts: ordered,
       pickedIds,
       write: setProgramContactPicked,
-      emptyText: "Nobody from this Program is on this engagement yet",
       failText: "Couldn't save that change",
       noteHtml: `<div class="cpick-note">${note}</div>`,
       isLocked: (c) => c.is_program_administrator && pickedIds.has(c.id),
