@@ -577,6 +577,14 @@
   .cpick-row input { margin: 0; grid-row: 1 / span 2; align-self: center; }
   .cpick-name { grid-column: 2; font-size: 13.5px; font-weight: 600; }
   .cpick-name em { font-style: normal; font-weight: 500; font-size: 11.5px; color: var(--accent); }
+  .cpick-tag {
+    display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 9px;
+    background: #eef1ea; color: var(--accent); font-size: 10.5px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .03em; vertical-align: 1px;
+  }
+  .cpick-row-locked { cursor: default; }
+  .cpick-row-locked:hover { background: transparent; }
+  .cpick-note { font-size: 12px; color: var(--muted); margin-bottom: 7px; }
   .cpick-meta { grid-column: 2; font-size: 11.5px; color: var(--muted); }
 
   /* Greg (8/31/26): "I need to be able to add a few people to cc list on
@@ -3192,7 +3200,8 @@
   // Ticks save one at a time and do NOT re-render the section: a reload
   // would shut the panel, and nobody ticks only one name.
   function renderContactPicker(container, opts) {
-    const { contacts, pickedIds, flag, emptyText, failText } = opts;
+    const { contacts, pickedIds, flag, emptyText, failText, noteHtml, isLocked } = opts;
+    const locked = (c) => (typeof isLocked === "function" ? isLocked(c) : false);
     const pickedList = () => contacts.filter((c) => pickedIds.has(c.id));
     // The PA badge already says "Program Administrator", and that is also
     // the literal job title on a good number of these people, so showing
@@ -3208,6 +3217,7 @@
     };
 
     container.innerHTML = `
+      ${noteHtml || ""}
       <div class="cpick">
         <button type="button" class="cpick-toggle" aria-expanded="false">
           <span class="cpick-summary${pickedList().length ? "" : " is-empty"}">${escapeHtml(summaryText())}</span>
@@ -3216,9 +3226,9 @@
         </button>
         <div class="cpick-panel hidden">
           ${contacts.map((c) => `
-            <label class="cpick-row">
-              <input type="checkbox" data-pick-id="${c.id}" ${pickedIds.has(c.id) ? "checked" : ""} />
-              <span class="cpick-name">${escapeHtml(c.name)}${c.is_program_administrator ? " <em>Program Administrator</em>" : ""}</span>
+            <label class="cpick-row${locked(c) ? " cpick-row-locked" : ""}">
+              <input type="checkbox" data-pick-id="${c.id}" ${pickedIds.has(c.id) ? "checked" : ""}${locked(c) ? " disabled" : ""} />
+              <span class="cpick-name">${escapeHtml(c.name)}${locked(c) ? ` <span class="cpick-tag">always copied</span>` : c.is_program_administrator ? " <em>Program Administrator</em>" : ""}</span>
               <span class="cpick-meta">${metaFor(c) || "No email on file"}</span>
             </label>`).join("")}
         </div>
@@ -3337,12 +3347,34 @@
     const ordered = named.slice()
       .sort((a, b) => (b.is_program_administrator ? 1 : 0) - (a.is_program_administrator ? 1 : 0));
 
+    // The same list Rita ticks at the end of the Application, over the same
+    // flag, kept here so somebody can be added after the fact -- a Program
+    // tells us later that another person should be copied, or the PA adds
+    // a new face to their own staff and wants her on an engagement. Whoever
+    // is on the Program is in here the moment they're added, with no step
+    // in between. Chris calls it "Rita's List"; it isn't a formal name, so
+    // the heading stays plain, but the note below says where else it lives
+    // so nobody hunts for a second copy of it.
+    //
+    // Program Administrators are ticked and locked, exactly as on the
+    // Application: "PA will always be copied on all customer
+    // correspondence" (Greg, 9/25/26). Locked only when they're actually on
+    // the list -- an engagement accepted before their flag was set would
+    // otherwise show a PA ticked who isn't stored as copied, and nobody
+    // could fix it from here.
+    const pas = ordered.filter((c) => c.is_program_administrator);
+    const note = pas.length
+      ? `${pas.length === 1 ? "The Program Administrator is" : "Program Administrators are"} copied automatically. Tick anyone else this engagement concerns \u2014 this is the same list as the one at the end of the Application.`
+      : `No Program Administrator is set for ${escapeHtml(partner ? partner.name : "this Program")}, so nobody is copied automatically. Tick whoever this engagement concerns \u2014 this is the same list as the one at the end of the Application.`;
+
     renderContactPicker(container, {
       contacts: ordered,
       pickedIds,
       flag: "on_cc_list",
       emptyText: "Nobody is copied on this engagement yet",
       failText: "Couldn't change the CC list",
+      noteHtml: `<div class="cpick-note">${note}</div>`,
+      isLocked: (c) => c.is_program_administrator && pickedIds.has(c.id),
     });
   }
 
