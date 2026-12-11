@@ -567,15 +567,21 @@
   // the blank row the Add button puts at the bottom.
   let editingPersonId = null;
 
-  // Greg (12/10/26): "we also need to explain what the cc list means, it's
-  // confusing. it looks like everyone is cc'd."
+  // Greg (12/11/26), after reviewing this page with Chris and Rita: "we are
+  // just going to remove the term 'Can be copied in'. the new default is that
+  // everyone can be copied in so no need to track it."
   //
-  // It did, because the label was a statement of fact about something that is
-  // only a candidacy. From Greg's own note of 9/25/26 setting this up: the
-  // Program Administrator is "always cc'd", and the CC tick is "all potential
-  // cc candidates that is selectable by Rita when she assigns the team lead
-  // on the application" -- nobody is copied by ticking it. "CC List" said the
-  // opposite of that. "Can be copied in" says what it does.
+  // So the fourth flag is gone from here, from the Programs page, and from
+  // the picker Rita uses when accepting an application -- that picker now
+  // offers every contact on the program. The column itself is left in the
+  // database, untouched: nothing reads it, and leaving it costs nothing while
+  // making the decision reversible.
+  //
+  // This settles a label that had been wrong twice. It read "CC List", which
+  // stated as fact something that was only a candidacy -- Greg on 12/10:
+  // "it looks like everyone is cc'd" -- and was renamed to say what it did.
+  // A day later the answer turned out to be that everyone CAN be, so the
+  // distinction the label was drawing had stopped existing.
   const ROLE_TAGS = [
     { field: "is_program_administrator", label: "Program Administrator", cls: " ppl-tag-pa",
       note: "Always copied on correspondence about your engagements. Only NCEG can change who this is." },
@@ -583,11 +589,9 @@
       note: "Where invoices and billing questions go." },
     { field: "is_contract_signer",       label: "Contract Signer",
       note: "Signs the program agreement." },
-    { field: "include_on_cc",            label: "Can be copied in",
-      note: "Not copied on anything by ticking this \u2014 it puts them on the list your NCEG Team Lead chooses from when an engagement starts." },
   ];
 
-  // The three a Program Administrator may set. The Program Administrator flag
+  // The two a Program Administrator may set. The Program Administrator flag
   // itself is not here: a Program has one PA and the Programs page clears the
   // others when a new one is ticked, so letting a PA tick somebody else would
   // be removing themselves the long way round -- the one thing Greg reserved
@@ -657,12 +661,12 @@
             <button type="button" class="btn-primary" data-add-person="${escapeHtml(p.id)}"
                     ${editingPersonId ? "disabled" : ""}>+ Add person</button>
           </div>
-          <p class="note"><strong>Can be copied in</strong> does not copy anyone on anything. It marks
-             who your NCEG Team Lead may choose from when an engagement starts &mdash; they pick per
-             engagement. Your <strong>Program Administrator</strong> is always copied, and only NCEG
-             can change who that is. <strong>Finance</strong> is where invoices go and
-             <strong>Contract Signer</strong> signs the program agreement; both are yours to
-             reassign. Click the pencil on any row to change them.</p>`;
+          <p class="note">Everyone on this list can be copied on correspondence about an
+             engagement &mdash; your NCEG Team Lead picks who, per engagement. Your
+             <strong>Program Administrator</strong> is always copied, and only NCEG can change who
+             that is. <strong>Finance</strong> is where invoices go and <strong>Contract
+             Signer</strong> signs the program agreement; both are yours to reassign. Click the
+             pencil on any row to change them.</p>`;
   }
 
   function refreshPeople(p) {
@@ -750,7 +754,7 @@
           p_email: vals.email || null, p_phone: vals.phone || null,
           p_is_contract_signer: vals.roles.is_contract_signer,
           p_is_program_finance: vals.roles.is_program_finance,
-          p_include_on_cc: vals.roles.include_on_cc });
+          p_include_on_cc: null });
     if (error) {
       btn.disabled = false; btn.textContent = was;
       showBanner(error.message || "That didn't save.", "error");
