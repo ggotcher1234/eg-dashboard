@@ -348,7 +348,16 @@ function sorted(list) {
 
 function render() {
   const hits = ALL.filter(pass);
-  $('resultCount').textContent = `Showing ${hits.length} of ${ALL.length} accounts`;
+  const active = [];
+  if (state.seg) active.push(D.segs.find((s) => s.key === state.seg).name);
+  ['A','B','C'].forEach((r) => { if (state.f.has(r)) active.push('Priority ' + r); });
+  if (state.f.has('mid') || state.kpi === 'mid') active.push('Mid-market');
+  if (state.f.has('va') || state.kpi === 'va') active.push('Virginia');
+  if (state.f.has('fresh') || state.kpi === 'fresh') active.push('Fresh signal');
+  if (state.kpi === 'asup') active.push('A-priority suppliers');
+  if (state.kpi === 'new') active.push('Added from recent news');
+  if (state.q) active.push('"' + state.q + '"');
+  $('resultCount').textContent = `Showing ${hits.length} of ${ALL.length} accounts` + (active.length ? ' \u00b7 ' + [...new Set(active)].join(' + ') : '');
   const groupBySeg = state.sort === 'prio';
   let html = '';
   if (!hits.length) html = '<div class="empty">No accounts match. Try clearing a filter.</div>';
@@ -448,8 +457,11 @@ document.addEventListener('click', (e) => {
   if (t.dataset.star !== undefined) { toggleStar(t.dataset.star); return; }
   if (t.dataset.open !== undefined) { e.preventDefault(); openDetail(t.dataset.open); return; }
   if (t.dataset.copy !== undefined) { const a = ALL.find((x) => x.id === t.dataset.copy); if (a) copyText(note(a), 'Note copied'); return; }
-  if (t.dataset.seg !== undefined) { state.seg = t.dataset.seg || null; render(); window.scrollTo({ top: document.querySelector('.layout').offsetTop - 70, behavior: 'smooth' }); return; }
-  if (t.dataset.f !== undefined) { const f = t.dataset.f; state.f.has(f) ? state.f.delete(f) : state.f.add(f); render(); return; }
+  // A segment and a priority chip can contradict each other (every segment has one
+  // priority), so picking one clears the other (Greg, 12/11/26: "clicked on B and
+  // no b's show up" -- a segment was still selected).
+  if (t.dataset.seg !== undefined) { state.seg = t.dataset.seg || null; ['A','B','C'].forEach((r) => state.f.delete(r)); state.kpi = null; render(); window.scrollTo({ top: document.querySelector('.layout').offsetTop - 70, behavior: 'smooth' }); return; }
+  if (t.dataset.f !== undefined) { const f = t.dataset.f; state.f.has(f) ? state.f.delete(f) : state.f.add(f); if (['A','B','C'].includes(f)) state.seg = null; render(); return; }
   if (t.dataset.kpi !== undefined) {
     const k = t.dataset.kpi; state.kpi = (k === 'all' || state.kpi === k) ? null : k;
     if (k === 'all') { state.seg = null; state.f.clear(); state.q = ''; $('q').value = ''; }
