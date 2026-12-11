@@ -262,24 +262,66 @@
      anyway (name, Program, Team Lead, Contact, the hold button) and the log
      scrolls inside, so a thread of any length leaves the header exactly the
      size it is today -- which was the condition. */
+  /* Collapsed is the resting state. Greg's condition was that the header
+     must not grow, and a chat window cannot honour that: the title bar and
+     the input alone are 79px of the 122px the header has, leaving 43px for
+     messages, which is a sliver rather than a window.
+     So the strip IS the notification -- newest message and an unread count
+     on one line -- and opening it is for when there is something to read.
+     Expanded it is 178px, and the header goes to 208px while it is open,
+     which is a cost paid only by the person who asked for it. */
   .ccc-summary-chat {
     flex: 0 1 330px; min-width: 260px; display: flex; flex-direction: column;
-    max-height: 150px; border: 1px solid var(--border); border-radius: 10px;
-    background: #fbfcfd; overflow: hidden;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: #fbfcfd; overflow: hidden; align-self: flex-start;
   }
+  .ccc-summary-chat.is-open { max-height: 178px; }
+  /* The whole head is the toggle, so the hit area is the strip rather than a
+     caret somebody has to aim at. */
   .chat-head {
     display: flex; align-items: center; gap: 8px; padding: 8px 11px;
-    border-bottom: 1px solid var(--border); background: #f1f5f8; flex-shrink: 0;
+    background: #f1f5f8; flex-shrink: 0; width: 100%; border: none;
+    font-family: inherit; text-align: left; cursor: pointer;
   }
+  .chat-head:hover { background: #e8eef3; }
+  .chat-head:focus-visible { outline: 2px solid var(--navy-light); outline-offset: -2px; }
+  .ccc-summary-chat.is-open .chat-head { border-bottom: 1px solid var(--border); }
+  .chat-caret { font-size: 9px; color: var(--muted); transition: transform 0.15s; flex: none; }
+  .ccc-summary-chat.is-open .chat-caret { transform: rotate(180deg); }
+  /* The preview only exists while collapsed -- open, the messages themselves
+     are right there and a summary of them would be noise. */
+  .chat-peek {
+    font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; min-width: 0; flex: 1;
+  }
+  .chat-peek b { color: var(--navy); font-weight: 600; }
+  .ccc-summary-chat.is-open .chat-peek { display: none; }
+  .chat-unread {
+    flex: none; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700;
+    padding: 1px 7px; border-radius: 999px; letter-spacing: 0.2px;
+  }
+  .ccc-summary-chat:not(.is-open) .chat-log,
+  .ccc-summary-chat:not(.is-open) .chat-form { display: none; }
   .chat-title { font-size: 12.5px; font-weight: 700; color: var(--navy); display: flex; align-items: center; gap: 6px; }
   /* flex: none on both icons. They sit in flex containers, so the default
      shrink factor flattened the send arrow to zero width inside its fixed
      30px button -- a green circle with nothing in it. */
   .chat-title svg { width: 15px; height: 15px; flex: none; }
-  .chat-count { font-size: 11px; color: var(--muted); margin-left: auto; }
+  /* The total only appears once the panel is open. Collapsed, the line is
+     competing for width with the preview, and "3" next to "1 new" tells you
+     nothing you wanted -- the unread figure is the one that decides whether
+     to click. */
+  .chat-count { font-size: 11px; color: var(--muted); flex: none; }
+  .ccc-summary-chat:not(.is-open) .chat-count { display: none; }
   .chat-log { flex: 1 1 auto; overflow-y: auto; padding: 8px 11px; display: flex; flex-direction: column; gap: 9px; }
   .chat-empty { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin: auto 0; }
   .chat-msg { display: flex; gap: 8px; align-items: flex-start; }
+  /* Two messages in a row from one person share a name and an avatar. In a
+     panel this size the repeated header costs more than it tells you. */
+  .chat-msg.chat-run { margin-top: -5px; }
+  .chat-msg.chat-run .chat-avatar { visibility: hidden; height: 0; }
+  .chat-msg.chat-run .chat-meta { display: none; }
+  .chat-text a { color: var(--navy-light); overflow-wrap: anywhere; }
   .chat-avatar {
     flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; color: #fff;
     font-size: 9.5px; font-weight: 700; display: flex; align-items: center; justify-content: center;
@@ -316,7 +358,8 @@
   /* Below the header's own breakpoint the chat drops under the other two and
      is allowed to be a little taller, since it is no longer sharing a line. */
   @media (max-width: 980px) {
-    .ccc-summary-chat { flex: 1 1 100%; max-height: 220px; }
+    .ccc-summary-chat { flex: 1 1 100%; }
+    .ccc-summary-chat.is-open { max-height: 220px; }
   }
   /* Below ~760px the two columns stack; the note keeps its own box so it
      still reads as attached to the header rather than floating loose. */
@@ -1291,13 +1334,16 @@
                  loads, so it never flashes an empty box on a page that is
                  still deciding whether it has an engagement to show. -->
             <div class="ccc-summary-chat hidden" id="cm-chat-col">
-              <div class="chat-head">
+              <button type="button" class="chat-head" id="cm-chat-toggle" aria-expanded="false" aria-controls="cm-chat-log">
                 <span class="chat-title">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
                   Team Chat
                 </span>
+                <span class="chat-peek" id="cm-chat-peek"></span>
+                <span class="chat-unread hidden" id="cm-chat-unread"></span>
                 <span class="chat-count" id="cm-chat-count"></span>
-              </div>
+                <span class="chat-caret">&#9660;</span>
+              </button>
               <div class="chat-log" id="cm-chat-log"></div>
               <form class="chat-form" id="cm-chat-form">
                 <input type="text" id="cm-chat-input" placeholder="Message the team&hellip;"
@@ -1993,6 +2039,22 @@
   // seeing it. And it is deliberately NOT in get_client_public_view: the
   // client must never see this.
   let messages = [];
+  let lastSeenAt = null;      // this person's watermark on this engagement
+  let chatOpen = false;
+
+  // Remembered per engagement, not globally: somebody who opens the chat on
+  // one engagement is not thereby asking for it open on all thirty-three.
+  function chatPrefKey() {
+    return activeClient ? `eg-chat-open:${activeClient.id}` : null;
+  }
+  function readChatPref() {
+    try { const k = chatPrefKey(); return k ? localStorage.getItem(k) === "1" : false; }
+    catch (e) { return false; }
+  }
+  function writeChatPref(open) {
+    try { const k = chatPrefKey(); if (k) localStorage.setItem(k, open ? "1" : "0"); }
+    catch (e) { /* private window, blocked storage -- the panel still works */ }
+  }
 
   // A stable colour per person so the same name is the same dot every time.
   // Hue only -- saturation and lightness are fixed, which keeps white text
@@ -2002,6 +2064,20 @@
     let h = 0;
     for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 360;
     return `hsl(${h}, 32%, 42%)`;
+  }
+
+  // Research links, Zoom recordings and dashboard URLs are most of what will
+  // get pasted here, so they have to be clickable. Escaped FIRST and then
+  // linkified, never the other way round -- the text is somebody else's and
+  // the only safe order is to neutralise it before adding any markup.
+  function linkify(text) {
+    const safe = escapeHtml(text);
+    return safe.replace(/\bhttps?:\/\/[^\s<]+/g, (url) => {
+      // Trailing punctuation is almost always the sentence, not the link.
+      const trimmed = url.replace(/[.,;:!?)\]]+$/, "");
+      const tail = url.slice(trimmed.length);
+      return `<a href="${trimmed}" target="_blank" rel="noopener noreferrer">${trimmed}</a>${tail}`;
+    });
   }
 
   function initials(name) {
@@ -2030,6 +2106,22 @@
     const col = $("cm-chat-col");
     if (!col || !activeClient) return;
     col.classList.remove("hidden");
+    chatOpen = readChatPref();
+    col.classList.toggle("is-open", chatOpen);
+    const toggle = $("cm-chat-toggle");
+    if (toggle) toggle.setAttribute("aria-expanded", chatOpen ? "true" : "false");
+
+    // The watermark. Missing simply means never opened, which reads as
+    // everything unread -- correct for somebody seeing the thread first time.
+    if (currentUser) {
+      const { data: seen } = await sb
+        .from("client_message_reads")
+        .select("last_seen_at")
+        .eq("client_id", activeClient.id)
+        .eq("user_id", currentUser.id)
+        .maybeSingle();
+      lastSeenAt = seen ? seen.last_seen_at : null;
+    }
     // One foreign key to users on this table, so the embed needs no
     // constraint name -- unlike program_admin_partners, which has two and
     // broke silently for a day because of it.
@@ -2045,13 +2137,54 @@
     }
     messages = data || [];
     renderMessages();
+    if (chatOpen) markChatSeen();
+  }
+
+  // Counting only other people's messages: your own are not news to you, and
+  // a badge that lights up because you posted is just wrong.
+  function unreadCount() {
+    const mine = currentUser && currentUser.id;
+    return messages.filter((m) =>
+      m.author_id !== mine && (!lastSeenAt || new Date(m.created_at) > new Date(lastSeenAt))
+    ).length;
+  }
+
+  async function markChatSeen() {
+    if (!activeClient || !currentUser) return;
+    const now = new Date().toISOString();
+    const { error } = await sb.from("client_message_reads")
+      .upsert({ user_id: currentUser.id, client_id: activeClient.id, last_seen_at: now },
+              { onConflict: "user_id,client_id" });
+    // Not fatal. A failed watermark means the badge is stale, which is worth
+    // far less than interrupting somebody reading a message.
+    if (!error) { lastSeenAt = now; renderHead(); }
+  }
+
+  // The strip: newest message, who said it, and how much is new. This is the
+  // whole justification for the panel being shut by default -- if the strip
+  // said nothing you would have to open it to find out there was nothing.
+  function renderHead() {
+    const peek = $("cm-chat-peek");
+    const badge = $("cm-chat-unread");
+    const count = $("cm-chat-count");
+    if (count) count.textContent = messages.length ? String(messages.length) : "";
+    const n = unreadCount();
+    if (badge) {
+      badge.classList.toggle("hidden", n === 0);
+      badge.textContent = `${n} new`;
+    }
+    if (!peek) return;
+    if (!messages.length) { peek.textContent = "No messages yet"; return; }
+    const last = messages[messages.length - 1];
+    const who = (last.users && last.users.full_name) || "Someone";
+    const first = String(who).trim().split(/\s+/)[0];
+    peek.innerHTML = `<b>${escapeHtml(first)}:</b> ${escapeHtml(last.body)}`;
   }
 
   function renderMessages(keepScroll) {
     const log = $("cm-chat-log");
-    const count = $("cm-chat-count");
     if (!log) return;
-    if (count) count.textContent = messages.length ? `${messages.length}` : "";
+    renderHead();
 
     if (!messages.length) {
       log.innerHTML = `<div class="chat-empty">No messages yet. Anything posted here is seen by this
@@ -2060,17 +2193,22 @@
     }
 
     const mine = currentUser && currentUser.id;
-    log.innerHTML = messages.map((m) => {
+    log.innerHTML = messages.map((m, i) => {
       const who = (m.users && m.users.full_name) || "Someone";
+      // A run is the same author within five minutes. Longer than that and
+      // the gap is worth showing even from one person.
+      const prev = i > 0 ? messages[i - 1] : null;
+      const run = prev && prev.author_id === m.author_id &&
+        (new Date(m.created_at) - new Date(prev.created_at)) < 5 * 60 * 1000;
       return `
-        <div class="chat-msg">
+        <div class="chat-msg${run ? " chat-run" : ""}">
           <div class="chat-avatar" style="background:${avatarColor(who)}">${escapeHtml(initials(who))}</div>
           <div class="chat-body">
             <div class="chat-meta">
               <span class="chat-who">${escapeHtml(who)}</span>
               <span class="chat-when">${escapeHtml(messageWhen(m.created_at))}</span>
             </div>
-            <div class="chat-text">${escapeHtml(m.body)}</div>
+            <div class="chat-text">${linkify(m.body)}</div>
           </div>
           ${m.author_id === mine
             ? `<button type="button" class="chat-del" data-del-msg="${escapeHtml(m.id)}"
@@ -2118,6 +2256,24 @@
   }
 
   (function wireChat() {
+    const toggle = $("cm-chat-toggle");
+    if (toggle) {
+      toggle.addEventListener("click", () => {
+        chatOpen = !chatOpen;
+        const col = $("cm-chat-col");
+        col.classList.toggle("is-open", chatOpen);
+        toggle.setAttribute("aria-expanded", chatOpen ? "true" : "false");
+        writeChatPref(chatOpen);
+        if (chatOpen) {
+          const log = $("cm-chat-log");
+          if (log) log.scrollTop = log.scrollHeight;
+          markChatSeen();
+          const input = $("cm-chat-input");
+          if (input) input.focus();
+        }
+      });
+    }
+
     const form = $("cm-chat-form");
     if (!form) return;
     const input = $("cm-chat-input");
@@ -2132,6 +2288,8 @@
       input.value = "";
       const ok = await postMessage(text);
       if (!ok) input.value = text;
+      // Posting counts as having seen everything above it.
+      else await markChatSeen();
       send.disabled = false;
       input.focus();
     });
