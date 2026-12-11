@@ -1305,18 +1305,18 @@
             </div>
 
             <div class="wizard-subcard">
-              <div class="subcard-title">Copied on Correspondence</div>
-              <div id="engagement-cc-section"><div class="field-hint">Loading&hellip;</div></div>
-            </div>
-
-            <div class="wizard-subcard">
               <div class="subcard-title">Team Members</div>
               <span class="accordion-count" id="team-count" style="display:inline-block; margin-bottom:10px;"></span>
               <div id="team-list"></div>
-              <div style="margin-top:18px; padding-top:14px; border-top:1px solid #f0f2f4;">
-                <div style="font-size:13.5px; font-weight:600; margin-bottom:4px;">Economic Development Partner Contacts</div>
-                <div id="partner-contacts-section"><div class="field-hint">Loading…</div></div>
-              </div>
+            </div>
+
+            <!-- Greg (12/11/26): one section, not two. See the loader for why.
+                 Kept at the bottom of this step because that is where Greg
+                 goes looking for it: "Under the Company Info tab 'Contacts'
+                 at the bottom is a duplicate of Rita's List". -->
+            <div class="wizard-subcard">
+              <div class="subcard-title">Program Contacts</div>
+              <div id="program-contacts-section"><div class="field-hint">Loading&hellip;</div></div>
             </div>
           </div>
 
@@ -1930,8 +1930,7 @@
     listData.team = await TEAM_CONFIG.customLoad(client.id);
     renderListSections();
     await Promise.all(LIST_CONFIGS.map((cfg) => loadListSection(cfg)));
-    await loadPartnerContactsSection();
-    await loadEngagementCcSection();
+    await loadProgramContactsSection();
     await loadListSlots(client.id);
     await loadResourceVault(client.id);
 
@@ -3185,22 +3184,24 @@
     renderListRows(cfg);
   }
 
-  // ---------- One tickbox picker, shared by both contact lists ----------
+  // ---------- The tickbox picker ----------
   // Greg (12/11/26): "we want the entire picklist for the program available
   // here since all can now be copied. make it a dropdown list so it doesnt
   // take up too much space and instead of add buttons use tickboxes to
   // select additional cc people."
   //
-  // Replaces the chosen-list-plus-select-plus-Add control both sections had,
-  // whose height grew with the number of people picked. Both get the same
-  // new control on purpose -- they answer neighbouring questions and, per
-  // the note below, shouldn't look like two different features. Changing
-  // one and not the other would have made them exactly that.
+  // Replaces the chosen-list-plus-select-plus-Add control this had, whose
+  // height grew with the number of people picked.
+  //
+  // Written as a shared helper when it served two sections. 210 merged them
+  // into one, and it stays general -- it takes a write callback rather than
+  // a column name -- because the next list of people to tick will want the
+  // same control, not a copy of it.
   //
   // Ticks save one at a time and do NOT re-render the section: a reload
   // would shut the panel, and nobody ticks only one name.
   function renderContactPicker(container, opts) {
-    const { contacts, pickedIds, flag, emptyText, failText, noteHtml, isLocked } = opts;
+    const { contacts, pickedIds, write, emptyText, failText, noteHtml, isLocked } = opts;
     const locked = (c) => (typeof isLocked === "function" ? isLocked(c) : false);
     const pickedList = () => contacts.filter((c) => pickedIds.has(c.id));
     // The PA badge already says "Program Administrator", and that is also
@@ -3263,7 +3264,7 @@
       box.addEventListener("change", async () => {
         const want = box.checked;
         box.disabled = true;
-        const { error } = await setPartnerContactFlag(box.dataset.pickId, flag, want);
+        const { error } = await write(box.dataset.pickId, want);
         box.disabled = false;
         if (error) {
           // Put the tick back where it was. What's on screen has to match
@@ -3278,59 +3279,68 @@
     });
   }
 
-  // ---------- Economic Development Partner Contacts (Team Members section) ----------
-  // Greg: consultants and staff show as "Team Members" via client_assignments
-  // (above, read-only). Non-consultants -- reps from the client's assigned
-  // Economic Development Partner org -- live in econ_dev_partner_contacts,
-  // managed on the Econ Dev Partners page, and get selected in per client
-  // via client_partner_contacts.on_client_team. Only the ones checked here show on the
-  // public dashboard's combined Economic Gardening Team list (Section 041).
-  // ONE row per (engagement, Program contact), two flags on it: 163 merged
-  // client_team_partner_contacts and client_cc_contacts, which held the same
-  // pair of ids and differed only in which question they answered. Ticking
-  // someone here is still a different decision from putting them on the
-  // client's dashboard -- that was never the problem. The problem was that
-  // a page reading the wrong one of two near-identical tables shows nothing
-  // and says nothing, which is how the Discovery form sat empty for a month.
+  // Who's on this engagement from the Program -- one tick, both flags.
   //
-  // Unticking clears a flag rather than deleting the row, since the same
-  // person may be ticked for the other thing.
-  async function setPartnerContactFlag(partnerContactId, field, value) {
-    if (value) {
+  // Greg (12/11/26): "they really are the same thing. ticking someone on
+  // Rita's list should add them to the team and ensure they are cc'd on all
+  // engagement correspondence."
+  //
+  // This was two sections over one table: on_cc_list (copied on this
+  // engagement's mail, ticked at the end of the Application -- Chris calls
+  // it "Rita's List") and on_client_team (shows on the client's own
+  // dashboard as part of their Economic Gardening team). They were kept
+  // apart as neighbouring but separate decisions.
+  //
+  // Nobody ever made them separately. Of 37 rows across 29 engagements
+  // before 210, not one had both flags; 34 were CC only, and the team flag
+  // had been set by hand on exactly one engagement in the life of the
+  // table. The one person who found that second switch produced a Program
+  // Administrator on a client's team list who wasn't copied on that
+  // client's mail -- which is the whole argument against keeping two.
+  //
+  // 210 reconciled the rows and changed accept_client_application() to set
+  // both. The two columns stay because 173's public-view SQL reads
+  // on_client_team by name; they just move together now.
+  async function setProgramContactPicked(partnerContactId, picked) {
+    if (picked) {
       return sb.from("client_partner_contacts").upsert(
-        { client_id: currentClient.id, partner_contact_id: partnerContactId, [field]: true },
+        { client_id: currentClient.id, partner_contact_id: partnerContactId, on_cc_list: true, on_client_team: true },
         { onConflict: "client_id,partner_contact_id" }
       );
     }
-    return sb.from("client_partner_contacts").update({ [field]: false })
+    // Clear rather than delete: the row is the record of the decision, and
+    // deleting it would lose the fact that somebody took this person off
+    // on purpose. Two rows on Chestnut Ridge are exactly that.
+    return sb.from("client_partner_contacts").update({ on_cc_list: false, on_client_team: false })
       .eq("client_id", currentClient.id).eq("partner_contact_id", partnerContactId);
   }
 
-  // Who's copied on THIS engagement's correspondence -- on_cc_list,
-  // set when the application was accepted (Chris/Rita, 9/11/26). Same shape as
-  // the partner-contacts picker below, deliberately: they answer neighbouring
-  // questions and shouldn't look like two different features.
-  //
-  // Editable here, not just displayed. RLS lets anyone assigned to the
-  // engagement write, so a Team Lead can correct their own list without
-  // waiting on Rita -- which is the point of moving it off the Program.
-  async function loadEngagementCcSection() {
-    const container = $("engagement-cc-section");
+  // Editable by anyone assigned to the engagement, not just Rita -- a Team
+  // Lead can correct their own list without waiting on her. And because
+  // the picker reads the Program's live contact list, somebody a Program
+  // Administrator adds to their own staff is here the moment they add them,
+  // with no step in between.
+  async function loadProgramContactsSection() {
+    const container = $("program-contacts-section");
     if (!container) return;
 
     if (!currentClient.econ_dev_company_id) {
-      container.innerHTML = `<div class="field-hint">No Program is assigned to this engagement, so there are no contacts to copy.</div>`;
+      container.innerHTML = `<div class="field-hint">No Program is assigned to this engagement, so there are no contacts to choose from.</div>`;
       return;
     }
 
     const [{ data: partner }, { data: contacts, error: contactsErr }, { data: picks, error: pickErr }] = await Promise.all([
       sb.from("econ_dev_companies").select("name").eq("id", currentClient.econ_dev_company_id).single(),
       sb.from("econ_dev_partner_contacts").select("*").eq("partner_id", currentClient.econ_dev_company_id).eq("active", true).order("sort_order").order("created_at"),
-      sb.from("client_partner_contacts").select("partner_contact_id").eq("client_id", currentClient.id).eq("on_cc_list", true),
+      // Either flag counts as picked. They move together now, but a row
+      // written by some path that predates 210 shouldn't render as unticked
+      // and quietly invite someone to "fix" it by ticking it off.
+      sb.from("client_partner_contacts").select("partner_contact_id, on_cc_list, on_client_team")
+        .eq("client_id", currentClient.id).or("on_cc_list.eq.true,on_client_team.eq.true"),
     ]);
 
     if (contactsErr || pickErr) {
-      container.innerHTML = `<div class="field-hint">Couldn't load the CC list: ${escapeHtml((contactsErr || pickErr).message)}</div>`;
+      container.innerHTML = `<div class="field-hint">Couldn't load the Program's contacts: ${escapeHtml((contactsErr || pickErr).message)}</div>`;
       return;
     }
 
@@ -3347,79 +3357,26 @@
     const ordered = named.slice()
       .sort((a, b) => (b.is_program_administrator ? 1 : 0) - (a.is_program_administrator ? 1 : 0));
 
-    // The same list Rita ticks at the end of the Application, over the same
-    // flag, kept here so somebody can be added after the fact -- a Program
-    // tells us later that another person should be copied, or the PA adds
-    // a new face to their own staff and wants her on an engagement. Whoever
-    // is on the Program is in here the moment they're added, with no step
-    // in between. Chris calls it "Rita's List"; it isn't a formal name, so
-    // the heading stays plain, but the note below says where else it lives
-    // so nobody hunts for a second copy of it.
-    //
     // Program Administrators are ticked and locked, exactly as on the
     // Application: "PA will always be copied on all customer
     // correspondence" (Greg, 9/25/26). Locked only when they're actually on
     // the list -- an engagement accepted before their flag was set would
-    // otherwise show a PA ticked who isn't stored as copied, and nobody
-    // could fix it from here.
+    // otherwise show a tick for something not stored, with no way to
+    // correct it from here.
     const pas = ordered.filter((c) => c.is_program_administrator);
-    const note = pas.length
-      ? `${pas.length === 1 ? "The Program Administrator is" : "Program Administrators are"} copied automatically. Tick anyone else this engagement concerns \u2014 this is the same list as the one at the end of the Application.`
-      : `No Program Administrator is set for ${escapeHtml(partner ? partner.name : "this Program")}, so nobody is copied automatically. Tick whoever this engagement concerns \u2014 this is the same list as the one at the end of the Application.`;
+    const note = (pas.length
+      ? `${pas.length === 1 ? "The Program Administrator is" : "Program Administrators are"} included automatically.`
+      : `No Program Administrator is set for ${escapeHtml(partner ? partner.name : "this Program")}, so nobody is included automatically.`)
+      + ` Ticking someone copies them on this engagement's correspondence and puts them on the client's team list. Same list as the one at the end of the Application.`;
 
     renderContactPicker(container, {
       contacts: ordered,
       pickedIds,
-      flag: "on_cc_list",
-      emptyText: "Nobody is copied on this engagement yet",
-      failText: "Couldn't change the CC list",
+      write: setProgramContactPicked,
+      emptyText: "Nobody from this Program is on this engagement yet",
+      failText: "Couldn't save that change",
       noteHtml: `<div class="cpick-note">${note}</div>`,
       isLocked: (c) => c.is_program_administrator && pickedIds.has(c.id),
-    });
-  }
-
-  async function loadPartnerContactsSection() {
-    const container = $("partner-contacts-section");
-    if (!container) return;
-
-    if (!currentClient.econ_dev_company_id) {
-      container.innerHTML = `<div class="field-hint">No Economic Development Partner is assigned to this client. Assign one from the Client Application record to select partner contacts here.</div>`;
-      return;
-    }
-
-    const [{ data: partner }, { data: contacts, error: contactsErr }, { data: selections, error: selErr }] = await Promise.all([
-      sb.from("econ_dev_companies").select("name").eq("id", currentClient.econ_dev_company_id).single(),
-      sb.from("econ_dev_partner_contacts").select("*").eq("partner_id", currentClient.econ_dev_company_id).eq("active", true).order("sort_order").order("created_at"),
-      sb.from("client_partner_contacts").select("partner_contact_id").eq("client_id", currentClient.id).eq("on_client_team", true),
-    ]);
-
-    if (contactsErr || selErr) {
-      container.innerHTML = `<div class="field-hint">Couldn't load partner contacts: ${escapeHtml((contactsErr || selErr).message)}</div>`;
-      return;
-    }
-
-    const selectedIds = new Set((selections || []).map((s) => s.partner_contact_id));
-
-    if (!contacts || !contacts.length) {
-      container.innerHTML = `<div class="field-hint">No contacts on file for ${escapeHtml(partner ? partner.name : "this partner")} yet. Add them from the <a href="econ_dev_partners_admin.html" target="_blank">Econ Dev Partners</a> page.</div>`;
-      return;
-    }
-
-    const named = contacts.filter((c) => (c.name || "").trim());
-    if (!named.length) {
-      container.innerHTML = `<div class="field-hint">No named contacts on file for ${escapeHtml(partner ? partner.name : "this partner")} yet. Add them from the <a href="econ_dev_partners_admin.html" target="_blank">Programs</a> page.</div>`;
-      return;
-    }
-
-    // Same control as the CC picker above, on purpose. Different question
-    // though: ticked here means the person shows on the client's own
-    // dashboard team list, not that they're copied on correspondence.
-    renderContactPicker(container, {
-      contacts: named,
-      pickedIds: selectedIds,
-      flag: "on_client_team",
-      emptyText: "Nobody from this Program is on the client's team list yet",
-      failText: "Couldn't change the team list",
     });
   }
 

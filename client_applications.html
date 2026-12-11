@@ -3295,7 +3295,10 @@
       // for the client's team, and that row must gain the CC flag rather
       // than collide with it.
       const { error: ccErr } = await sb.from("client_partner_contacts").upsert(
-        ccIds.map((contactId) => ({ client_id: clientId, partner_contact_id: contactId, on_cc_list: true })),
+        // Both flags (210). Greg (12/11/26): "they really are the same
+        // thing. ticking someone on Rita's list should add them to the team
+        // and ensure they are cc'd on all engagement correspondence."
+        ccIds.map((contactId) => ({ client_id: clientId, partner_contact_id: contactId, on_cc_list: true, on_client_team: true })),
         { onConflict: "client_id,partner_contact_id" }
       );
       // Non-fatal: the engagement exists and is usable, and the CC list can be
