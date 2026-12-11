@@ -1855,7 +1855,7 @@
     listData.engagementCc = engCc || [];
     const { data: team } = await sb
       .from("client_assignments")
-      .select("id, user_id, specialty_type, is_team_lead, users(full_name, email, phone)")
+      .select("id, user_id, specialty_type, is_team_lead, users(full_name, email, phone, is_house_account, archived_at)")
       .eq("client_id", clientId)
       .not("user_id", "is", null)
       .order("is_team_lead", { ascending: false });
@@ -1949,10 +1949,42 @@
     return first.slice(0, -1).join(", ") + " and " + first[first.length - 1];
   }
 
+  // Greg (12/11/26), after a Debriefing Call recording email bounced:
+  // "make sure the admin email is removed from all outgoing emails in each
+  // engagement."
+  //
+  // NCEG Admin (admin@economicgardening.org) is a house account, not a
+  // person: 121 created it to own the Admin and Quality Control rows so
+  // those hours have somewhere to land, and the mailbox was never created
+  // -- "it never signs in", per that file. It sits on the Admin and QC slot
+  // of all 33 engagements, so every composer that copied the assigned team
+  // was addressing a mailbox that does not exist, and Outlook bounced the
+  // lot back with "admin wasn't found at economicgardening.org".
+  //
+  // users.is_house_account has existed since 121 and no page had ever read
+  // it. It is the right test -- "this row is a bookkeeping placeholder" --
+  // rather than hidden_from_roster, which only means somebody didn't want
+  // them in a list. Archived staff go too, for the reason the Scheduling
+  // Letter already gives: their sign-in is revoked, so copying them on live
+  // client correspondence would be sending EG business to someone who left.
+  function realMailbox(u) {
+    return !!u && !!(u.email || "").trim() && !u.is_house_account && !u.archived_at;
+  }
+
   function egTeamEmails() {
     return (listData.team || [])
-      .map((r) => (r.users && r.users.email ? r.users.email.trim() : ""))
-      .filter(Boolean);
+      .filter((r) => realMailbox(r.users))
+      .map((r) => r.users.email.trim());
+  }
+
+  // Every address on this engagement that must never be mailed. Used as a
+  // last pass in customerCcList() so a composer added later cannot put the
+  // house account back on a client email by reaching for some other source
+  // of team members -- which is exactly how this one got out.
+  function unmailableEmails() {
+    return (listData.team || [])
+      .filter((r) => r.users && r.users.is_house_account && (r.users.email || "").trim())
+      .map((r) => r.users.email.trim().toLowerCase());
   }
 
   // Greg (19/11/26), on moving these four composers onto the Roster
@@ -1983,6 +2015,8 @@
 
   function customerCcList(exclude, extra) {
     const excluded = new Set((exclude || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean));
+    // House accounts, whatever route they arrived by (Greg, 12/11/26).
+    unmailableEmails().forEach((e) => excluded.add(e));
     const teamRows = listData.team || [];
     const lead = teamRows.find((r) => r.is_team_lead && r.users && r.users.email);
     const emails = [
