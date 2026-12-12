@@ -153,7 +153,7 @@
   .status-switch .sw-count { opacity: 0.65; font-weight: 500; margin-left: 4px; }
 
   .table-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-  .search-wrap { position: relative; flex: 0 1 300px; min-width: 0; }
+  .search-wrap { position: relative; flex: 0 1 330px; min-width: 0; }
   .search-wrap input {
     width: 100%; font-family: inherit; font-size: 13px; padding: 8px 30px 8px 11px;
     border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text);
@@ -193,6 +193,8 @@
      leaving the eye to travel the width of the screen (Greg, 12/12/26). */
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; width: 1%; }
   td.date, th.date { white-space: nowrap; width: 1%; }
+  td.lead, th.lead { white-space: nowrap; width: 1%; }
+  td.lead .none { color: var(--muted); }
   tbody tr:nth-child(even) { background: #fafbfa; }
   tbody tr:hover { background: #f1f4f6; }
   tbody tr:last-child td { border-bottom: none; }
@@ -493,6 +495,9 @@
   const SORTS = {
     name:              (e) => String(e.name || "").toLowerCase(),
     project_status:    (e) => { const r = STATUS_RANK[String(e.project_status || "")]; return r === undefined ? 9 : r; },
+    // null, not "", so an engagement without a lead sorts to the bottom
+    // whichever way the column points -- the same rule the dates follow.
+    team_lead:         (e) => String(e.team_lead || "").trim().toLowerCase() || null,
     started_at:        (e) => (e.started_at ? new Date(e.started_at).getTime() : null),
     closed_at:         (e) => (e.closed_at ? new Date(e.closed_at).getTime() : null),
     hours_allotted:    (e) => Number(e.hours_allotted || 0),
@@ -510,6 +515,10 @@
   // rather than adding a column of dashes to the other two.
   const BASE_COLUMNS = [
     { key: "name",            label: "Company",   dir: 1  },
+    // Greg (12/12/26): "let's add the name of the team lead." Name only --
+    // the PA already corresponds with this person, but there is no reason
+    // for the definer function to hand out their email and phone as well.
+    { key: "team_lead",       label: "Team Lead", dir: 1  },
     { key: "started_at",      label: "Started",   dir: -1, date: true },
     { key: "hours_allotted",  label: "Allotted",  dir: -1, num: true },
     { key: "hours_spent",     label: "Spent",     dir: -1, num: true },
@@ -520,7 +529,10 @@
   function columnsFor(status) {
     if (status !== "closed") return BASE_COLUMNS;
     const c = BASE_COLUMNS.slice();
-    c.splice(2, 0, CLOSED_COLUMN);   // straight after Started
+    // Located rather than counted: this was a hard-coded 2 until Team Lead
+    // was added in front of Started and moved it (12/12/26).
+    const at = c.findIndex((x) => x.key === "started_at");
+    c.splice(at + 1, 0, CLOSED_COLUMN);   // straight after Started
     return c;
   }
 
@@ -548,7 +560,12 @@
     const v = viewFor(p.id);
     const q = v.q.trim().toLowerCase();
     const list = inStatus(p, v.status)
-      .filter((e) => !q || String(e.name || "").toLowerCase().includes(q));
+      // The lead is searchable too, now that it is on show: with fourteen
+      // engagements the useful question is as often "which are Carrie's" as
+      // "where is Costich".
+      .filter((e) => !q
+        || String(e.name || "").toLowerCase().includes(q)
+        || String(e.team_lead || "").toLowerCase().includes(q));
     const get = SORTS[v.key] || SORTS.name;
     return list.slice().sort((a, b) => {
       const x = get(a), y = get(b);
@@ -570,13 +587,15 @@
                   </th>`).join("");
   }
 
+  const DASH = "\u2014";
+
   function rowsHtml(p) {
     const list = visibleRows(p);
     if (!list.length) {
       const v = viewFor(p.id);
       const view = STATUS_VIEWS.find((x) => x.key === v.status);
       return `<tr><td colspan="${columnsFor(v.status).length}" class="empty">${v.q.trim()
-        ? "No company here matches &ldquo;" + escapeHtml(v.q.trim()) + "&rdquo;."
+        ? "No company or team lead here matches &ldquo;" + escapeHtml(v.q.trim()) + "&rdquo;."
         : escapeHtml((view && view.empty) || "Nothing here.")}</td></tr>`;
     }
     const cols = columnsFor(viewFor(p.id).status);
@@ -594,6 +613,7 @@
                       title="Open ${escapeHtml(e.name)}'s dashboard">${escapeHtml(e.name)}<span class="ext">&#8599;</span></a>`
                 : escapeHtml(e.name);
             })()}</td>
+            <td class="lead">${e.team_lead ? escapeHtml(e.team_lead) : `<span class="none">${DASH}</span>`}</td>
             <td class="date">${escapeHtml(prettyDate(e.started_at))}</td>
             ${showClosed ? `<td class="date">${escapeHtml(prettyDate(e.closed_at))}</td>` : ""}
             <td class="num">${escapeHtml(hrs(e.hours_allotted))}</td>
@@ -1004,8 +1024,8 @@
                 <button type="button" data-status-view="${v.key}" aria-pressed="false">${escapeHtml(v.label)}<span class="sw-count">${inStatus(p, v.key).length}</span></button>`).join("")}
             </div>
             <div class="search-wrap">
-              <input type="search" data-search="${escapeHtml(p.id)}" placeholder="Search companies"
-                     aria-label="Search companies in ${escapeHtml(p.name)}" />
+              <input type="search" data-search="${escapeHtml(p.id)}" placeholder="Search companies or team leads"
+                     aria-label="Search companies or team leads in ${escapeHtml(p.name)}" />
               <button type="button" class="search-clear hidden" data-search-clear="${escapeHtml(p.id)}"
                       aria-label="Clear the search">&times;</button>
             </div>
