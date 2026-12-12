@@ -617,9 +617,21 @@
   header .nav-link:hover { color: #fff; background: rgba(255,255,255,0.08); }
   header .nav-link.active { color: #fff; }
   header .nav-link.active::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -14px; height: 2px; background: #fff; }
+  /* Greg (12/12/26): "the mobile view menu selector doesn't work right. You
+     have to guess where it is. it needs the standard mobile menu guide."
+     Three things were wrong, and only the last was cosmetic.
+     1. It was being painted UNDERNEATH the logo. At 390px .brand-row shrank
+        to 140px while .brand-badge (flex-shrink:0) kept its full 173px and
+        spilled out of it, so the flex siblings were laid out against the
+        shrunk box and the button, the tagline and #userbox all overlapped.
+        min-width:0 on the row and a badge that actually shrinks fixes that.
+     2. It sat wherever the leftovers put it -- x=178 in a 390px header, the
+        dead centre. A menu button belongs on an edge, so it is first now.
+     3. 10% white on navy with no border barely read as a control. */
   .nav-toggle {
-    display: none; align-items: center; justify-content: center; width: 34px; height: 34px;
-    background: rgba(255,255,255,0.1); border: none; border-radius: 6px; color: #fff; cursor: pointer; flex-shrink: 0;
+    display: none; align-items: center; justify-content: center; width: 40px; height: 40px;
+    background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.28);
+    border-radius: 8px; color: #fff; cursor: pointer; flex-shrink: 0; padding: 0;
   }
   .nav-toggle:hover { background: rgba(255,255,255,0.18); }
   /* Chris (9/4/26): dropdown top-nav submenu, piloted on Invoicing --
@@ -685,9 +697,20 @@
   }
   .nav-caret-only:hover { color: #fff; background: rgba(255,255,255,0.08); }
   .nav-caret-only .nav-caret { font-size: 9px; opacity: 0.7; }
-  .nav-toggle svg { width: 20px; height: 20px; display: block; }
+  .nav-toggle svg { width: 22px; height: 22px; display: block; }
   @media (max-width: 980px) {
-    .nav-toggle { display: inline-flex; }
+    /* order:-1 puts it at the leading edge, ahead of the logo -- where a
+       menu button goes, and where it cannot be covered by anything. */
+    .nav-toggle { display: inline-flex; order: -1; }
+    /* nowrap plus a row that can actually shrink is what stops the overlap:
+       with min-width:0 the brand gives up space instead of spilling over
+       its neighbours. */
+    header { flex-wrap: nowrap; gap: 10px; padding-left: 16px; padding-right: 16px; }
+    header .brand-row { min-width: 0; flex: 1 1 auto; gap: 10px; }
+    .brand-badge { min-width: 0; padding: 6px 10px; }
+    .brand-badge img { height: 30px; }
+    .brand-tagline { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    #userbox { flex-shrink: 0; gap: 8px; }
     header .site-nav {
       display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; gap: 2px;
       background: var(--navy); padding: 8px; box-shadow: 0 10px 24px rgba(0,0,0,0.28); z-index: 96;
@@ -697,6 +720,35 @@
     header .nav-link { padding: 12px 14px; border-radius: 6px; }
     header .nav-link.active { background: rgba(255,255,255,0.14); }
     header .nav-link.active::after { display: none; }
+    /* .site-nav is a centred row on desktop, and turning it into a column
+       left every item centred on its own width -- "Applications" in the
+       middle, its children indented from a different edge, nothing sharing
+       a margin. A menu is a list: one left edge, full-width hit areas. */
+    header .site-nav { align-items: stretch; }
+    header .nav-item-dropdown, header .nav-split-item { width: 100%; }
+    /* A split item (Engagements, Programs, Roster) is a flex ROW of link +
+       caret, and the submenu is a third child of that row -- so on mobile
+       its children sat BESIDE the label instead of under it. Stacked. */
+    header .nav-split-item { flex-direction: column; align-items: stretch; }
+    header .nav-split-item .nav-link { padding-right: 14px; }
+    /* The gated carets are kept in the layout on desktop (visibility:hidden
+       via an !important rule) so the row spaces evenly whoever is signed
+       in. In a column that same rule buys each one a blank line, which is
+       the gap that used to sit under Engagements and Programs. Nothing
+       opens a submenu on mobile -- they are already expanded -- so no
+       caret belongs here at all. */
+    header .nav-caret-only,
+    header .nav-caret-only[data-super-admin-only].hidden { display: none !important; }
+    header .nav-link, header .nav-link-dropdown-btn { text-align: left; }
+    header .nav-link-dropdown-btn { width: 100%; padding: 12px 14px; border-radius: 6px; }
+    header .nav-submenu a { padding-left: 14px; }
+  }
+  /* On a phone the logo already links home, so the word is the thing to
+     drop rather than squeezing both into 390px. */
+  @media (max-width: 600px) {
+    .brand-tagline { display: none; }
+    .brand-badge img { height: 27px; }
+    header { padding-left: 12px; padding-right: 12px; }
   }
 
   .ask-ai-btn {
