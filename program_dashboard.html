@@ -188,25 +188,32 @@
   th.sortable .arrow { font-size: 9px; opacity: 0; }
   th.sortable[aria-sort] button { color: var(--navy); }
   th.sortable[aria-sort] .arrow { opacity: 1; }
-  /* width:1% plus nowrap shrinks a column to its content, so the slack all
-     falls into Company instead of being shared out between six columns and
-     leaving the eye to travel the width of the screen (Greg, 12/12/26). */
-  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; width: 1%; }
-  td.date, th.date { white-space: nowrap; width: 1%; }
-  td.lead, th.lead { white-space: nowrap; width: 1%; }
+  /* Greg (12/12/26): "redistribute the table space more evenly." Shrinking
+     every other column to its content (width:1%) put ALL the slack into
+     Company, which left a company name, then half a screen of nothing, then
+     five columns crowded against the right edge.
+     Each column now takes a share of the width instead, worked out from the
+     weights in BASE_COLUMNS so the Closed view re-splits itself rather than
+     needing its own numbers. table-layout:fixed is what makes the browser
+     honour those shares instead of re-widening Company to fit the longest
+     name; min-width keeps the table scrolling on a phone rather than being
+     crushed into it. */
+  table { table-layout: fixed; min-width: 720px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.date, th.date { white-space: nowrap; }
+  td.lead, th.lead { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   td.lead .none { color: var(--muted); }
+  /* The one column allowed to wrap: "Vision Associates of Rochester Inc 2"
+     on two lines beats it setting the width of the whole table. */
+  td.co-name { white-space: normal; }
   tbody tr:nth-child(even) { background: #fafbfa; }
   tbody tr:hover { background: #f1f4f6; }
   tbody tr:last-child td { border-bottom: none; }
 
-  /* Spent against allotted, under the Spent figure -- the bar is that number
-     drawn, so it belongs in that cell. Green while there is room, amber from
-     three-quarters, red at the line, which is the same reading the Remaining
-     column already gives in red at zero. */
-  .use-bar { margin: 5px 0 0 auto; width: 54px; height: 4px; border-radius: 2px; background: #e8ecee; overflow: hidden; }
-  .use-bar span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
-  .use-bar.warn span { background: var(--amber); }
-  .use-bar.out span { background: var(--danger); }
+  /* The spent-against-allotted bar lived here until 12/12/26. Greg, same
+     day he asked for it: "remove the colored progress line". Remaining
+     already turns red at zero, which is the reading that matters, and the
+     bar bought that at the price of a second row of height on every line. */
   .co-name { font-weight: 600; color: var(--navy); }
   /* Greg (12/10/26): "underline on hover for the engagement name." Plain
      until then, so a column of fourteen links does not read as a wall of
@@ -514,17 +521,19 @@
   // means anything on a closed engagement, so it appears in that view alone
   // rather than adding a column of dashes to the other two.
   const BASE_COLUMNS = [
-    { key: "name",            label: "Company",   dir: 1  },
+    // w is a share, not a percentage -- headsHtml normalises whatever
+    // columns are on show, so adding or removing one needs no new numbers.
+    { key: "name",            label: "Company",   dir: 1,  w: 2.2 },
     // Greg (12/12/26): "let's add the name of the team lead." Name only --
     // the PA already corresponds with this person, but there is no reason
     // for the definer function to hand out their email and phone as well.
-    { key: "team_lead",       label: "Team Lead", dir: 1  },
-    { key: "started_at",      label: "Started",   dir: -1, date: true },
-    { key: "hours_allotted",  label: "Allotted",  dir: -1, num: true },
-    { key: "hours_spent",     label: "Spent",     dir: -1, num: true },
-    { key: "hours_remaining", label: "Remaining", dir: 1,  num: true },
+    { key: "team_lead",       label: "Team Lead", dir: 1,  w: 1.7 },
+    { key: "started_at",      label: "Started",   dir: -1, date: true, w: 1.2 },
+    { key: "hours_allotted",  label: "Allotted",  dir: -1, num: true, w: 1 },
+    { key: "hours_spent",     label: "Spent",     dir: -1, num: true, w: 1 },
+    { key: "hours_remaining", label: "Remaining", dir: 1,  num: true, w: 1 },
   ];
-  const CLOSED_COLUMN = { key: "closed_at", label: "Closed", dir: -1, date: true };
+  const CLOSED_COLUMN = { key: "closed_at", label: "Closed", dir: -1, date: true, w: 1.2 };
 
   function columnsFor(status) {
     if (status !== "closed") return BASE_COLUMNS;
@@ -581,8 +590,10 @@
   }
 
   function headsHtml(p) {
-    return columnsFor(viewFor(p.id).status).map((c) => `
-                  <th class="sortable${c.num ? " num" : ""}${c.date ? " date" : ""}" data-key="${c.key}" data-default-dir="${c.dir}" scope="col">
+    const cols = columnsFor(viewFor(p.id).status);
+    const total = cols.reduce((n, c) => n + (c.w || 1), 0);
+    return cols.map((c) => `
+                  <th class="sortable${c.num ? " num" : ""}${c.date ? " date" : ""}${c.key === "team_lead" ? " lead" : ""}" style="width:${(((c.w || 1) / total) * 100).toFixed(2)}%" data-key="${c.key}" data-default-dir="${c.dir}" scope="col">
                     <button type="button">${escapeHtml(c.label)}<span class="arrow">&#9650;</span></button>
                   </th>`).join("");
   }
@@ -617,22 +628,10 @@
             <td class="date">${escapeHtml(prettyDate(e.started_at))}</td>
             ${showClosed ? `<td class="date">${escapeHtml(prettyDate(e.closed_at))}</td>` : ""}
             <td class="num">${escapeHtml(hrs(e.hours_allotted))}</td>
-            <td class="num">${escapeHtml(hrs(e.hours_spent))}${useBarHtml(e)}</td>
+            <td class="num">${escapeHtml(hrs(e.hours_spent))}</td>
             <td class="num${remaining <= 0 ? " out" : ""}">${escapeHtml(hrs(remaining))}</td>
           </tr>`;
     }).join("");
-  }
-
-  // No allotment means no proportion to draw -- an empty track would read as
-  // "nothing spent" when the truth is "nobody has set the hours yet".
-  function useBarHtml(e) {
-    const allotted = Number(e.hours_allotted || 0);
-    if (!(allotted > 0)) return "";
-    const spent = Number(e.hours_spent || 0);
-    const pct = Math.max(0, Math.min(100, (spent / allotted) * 100));
-    const kind = pct >= 100 ? " out" : pct >= 75 ? " warn" : "";
-    const label = `${hrs(spent)} of ${hrs(allotted)} hours used`;
-    return `<div class="use-bar${kind}" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"><span style="width:${pct.toFixed(1)}%"></span></div>`;
   }
 
   // The totals follow the search: a filtered table whose footer still adds up
@@ -1039,8 +1038,8 @@
             </table>
           </div>
           <p class="note">Allotted is what the team has set aside for that engagement; Spent is what
-             has been logged against it so far, and the bar under it shows how much of the allotment
-             that is. Hours are logged as the work happens, so Spent can move during the month.</p>
+             has been logged against it so far. Hours are logged as the work happens, so Spent can
+             move during the month.</p>
         </div>
 
         <div class="card" data-people="${escapeHtml(p.id)}">${peopleHtml(p)}</div>`;
