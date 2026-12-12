@@ -84,12 +84,42 @@
 
   main { padding: 24px 28px 60px; max-width: 1180px; margin: 0 auto; }
 
-  .program-head { margin-bottom: 18px; }
+  /* Greg (12/12/26): "we could add their logo which would personalize it a
+     little." econ_dev_companies.logo_url is already filled for 15 of the 16
+     live programs and the bucket is public, so this is their own mark on
+     their own page rather than ours on all of them. The monogram covers the
+     16th and anything that fails to load. */
+  .program-head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
   .program-head h1 { margin: 0; font-size: 22px; color: var(--navy); }
   .program-head .code { font-size: 12.5px; color: var(--muted); margin-top: 3px; letter-spacing: 0.4px; }
+  .ph-mark {
+    flex: none; width: 58px; height: 58px; border-radius: 10px; background: #fff;
+    border: 1px solid var(--border); display: flex; align-items: center; justify-content: center;
+    overflow: hidden; padding: 6px;
+  }
+  .ph-mark img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  /* The fallback is the program code, which is what a PA calls their own
+     program anyway -- not initials worked out from the name, which for
+     "NORTHWEST HILLS COUNCIL OF GOVERNMENTS" would read NHCOG and mean
+     nothing to anyone. */
+  .ph-mark .mono { font-size: 15px; font-weight: 700; color: var(--navy); letter-spacing: 0.5px; }
+
+  /* A PA's first question is how the whole program is doing, and until now
+     they had to add the columns up themselves. Live = in progress and on
+     hold; closed engagements would drag "remaining" somewhere meaningless. */
+  .program-stats {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
+    margin: 0 0 18px; font-size: 12.5px; color: var(--muted);
+  }
+  .program-stats b { color: var(--navy); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .program-stats .sep { color: var(--border); }
 
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-bottom: 18px; }
-  .card h2 { margin: 0 0 4px; font-size: 14.5px; font-weight: 700; color: var(--navy); }
+  .card h2 { margin: 0 0 4px; font-size: 14.5px; font-weight: 700; color: var(--navy); display: flex; align-items: center; gap: 8px; }
+  /* Inline, not an icon font or a CDN sprite: three glyphs is not worth a
+     network request that can fail and leave three empty boxes. */
+  .card h2 svg { flex: none; width: 17px; height: 17px; stroke: var(--accent); fill: none;
+                 stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .card p.hint { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 
   /* The application link. Greg (12/8/26) asked for it alongside the hours,
@@ -158,18 +188,45 @@
   th.sortable .arrow { font-size: 9px; opacity: 0; }
   th.sortable[aria-sort] button { color: var(--navy); }
   th.sortable[aria-sort] .arrow { opacity: 1; }
-  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* width:1% plus nowrap shrinks a column to its content, so the slack all
+     falls into Company instead of being shared out between six columns and
+     leaving the eye to travel the width of the screen (Greg, 12/12/26). */
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; width: 1%; }
+  td.date, th.date { white-space: nowrap; width: 1%; }
+  tbody tr:nth-child(even) { background: #fafbfa; }
+  tbody tr:hover { background: #f1f4f6; }
   tbody tr:last-child td { border-bottom: none; }
+
+  /* Spent against allotted, under the Spent figure -- the bar is that number
+     drawn, so it belongs in that cell. Green while there is room, amber from
+     three-quarters, red at the line, which is the same reading the Remaining
+     column already gives in red at zero. */
+  .use-bar { margin: 5px 0 0 auto; width: 54px; height: 4px; border-radius: 2px; background: #e8ecee; overflow: hidden; }
+  .use-bar span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+  .use-bar.warn span { background: var(--amber); }
+  .use-bar.out span { background: var(--danger); }
   .co-name { font-weight: 600; color: var(--navy); }
   /* Greg (12/10/26): "underline on hover for the engagement name." Plain
      until then, so a column of fourteen links does not read as a wall of
      blue -- the row is the thing being scanned, the link is the thing being
      chosen. */
-  .co-name a { color: inherit; text-decoration: none; }
-  .co-name a:hover, .co-name a:focus-visible { text-decoration: underline; }
+  /* Greg (12/12/26): "maybe make it clearer that clicking on the engagement
+     name takes you to their beautiful dashboard." The restraint above still
+     holds -- fourteen bright blue rows is a wall, not a table -- so the name
+     stays navy and gains two quieter tells instead: an underline that is
+     always there but faint until you are on the row, and the arrow inked
+     rather than invisible. The row lights up as a whole, so the target
+     reads as the row and the link as what it does. */
+  .co-name a {
+    color: inherit; text-decoration: underline;
+    text-decoration-color: rgba(20, 48, 77, 0.22); text-underline-offset: 3px;
+  }
+  tbody tr:hover .co-name a,
+  .co-name a:hover, .co-name a:focus-visible { text-decoration-color: currentColor; }
   .co-name a:focus-visible { outline: 2px solid var(--navy-light); outline-offset: 2px; border-radius: 3px; }
-  .co-name .ext { font-size: 10px; opacity: 0; margin-left: 4px; }
-  .co-name a:hover .ext, .co-name a:focus-visible .ext { opacity: 0.55; }
+  .co-name .ext { font-size: 10px; opacity: 0.4; margin-left: 5px; }
+  tbody tr:hover .co-name .ext,
+  .co-name a:hover .ext, .co-name a:focus-visible .ext { opacity: 1; }
   tfoot td { font-weight: 700; border-top: 2px solid var(--border); border-bottom: none; }
 
   .pill {
@@ -305,6 +362,14 @@
   const PUBLIC_SITE_BASE = "https://dashboard.economicgardening.org/";
 
   const $ = (id) => document.getElementById(id);
+
+  // Greg (12/12/26): "we could use Icons to show the application". Drawn
+  // here rather than pulled from an icon set: three shapes is not worth a
+  // dependency that can fail and leave three empty squares above the only
+  // three headings on the page.
+  const ICON_LINK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>`;
+  const ICON_CHART = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M7 15v-3"/><path d="M12 15V7"/><path d="M17 15v-6"/></svg>`;
+  const ICON_PEOPLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1"/><circle cx="9" cy="7" r="3.2"/><path d="M22 20v-1a4 4 0 0 0-3-3.9"/><path d="M16.5 3.6a4 4 0 0 1 0 7"/></svg>`;
   const escapeHtml = (str) => { const d = document.createElement("div"); d.textContent = str == null ? "" : String(str); return d.innerHTML; };
 
   function roleLabel(role) {
@@ -445,12 +510,12 @@
   // rather than adding a column of dashes to the other two.
   const BASE_COLUMNS = [
     { key: "name",            label: "Company",   dir: 1  },
-    { key: "started_at",      label: "Started",   dir: -1 },
+    { key: "started_at",      label: "Started",   dir: -1, date: true },
     { key: "hours_allotted",  label: "Allotted",  dir: -1, num: true },
     { key: "hours_spent",     label: "Spent",     dir: -1, num: true },
     { key: "hours_remaining", label: "Remaining", dir: 1,  num: true },
   ];
-  const CLOSED_COLUMN = { key: "closed_at", label: "Closed", dir: -1 };
+  const CLOSED_COLUMN = { key: "closed_at", label: "Closed", dir: -1, date: true };
 
   function columnsFor(status) {
     if (status !== "closed") return BASE_COLUMNS;
@@ -500,7 +565,7 @@
 
   function headsHtml(p) {
     return columnsFor(viewFor(p.id).status).map((c) => `
-                  <th class="sortable${c.num ? " num" : ""}" data-key="${c.key}" data-default-dir="${c.dir}" scope="col">
+                  <th class="sortable${c.num ? " num" : ""}${c.date ? " date" : ""}" data-key="${c.key}" data-default-dir="${c.dir}" scope="col">
                     <button type="button">${escapeHtml(c.label)}<span class="arrow">&#9650;</span></button>
                   </th>`).join("");
   }
@@ -529,13 +594,25 @@
                       title="Open ${escapeHtml(e.name)}'s dashboard">${escapeHtml(e.name)}<span class="ext">&#8599;</span></a>`
                 : escapeHtml(e.name);
             })()}</td>
-            <td>${escapeHtml(prettyDate(e.started_at))}</td>
-            ${showClosed ? `<td>${escapeHtml(prettyDate(e.closed_at))}</td>` : ""}
+            <td class="date">${escapeHtml(prettyDate(e.started_at))}</td>
+            ${showClosed ? `<td class="date">${escapeHtml(prettyDate(e.closed_at))}</td>` : ""}
             <td class="num">${escapeHtml(hrs(e.hours_allotted))}</td>
-            <td class="num">${escapeHtml(hrs(e.hours_spent))}</td>
+            <td class="num">${escapeHtml(hrs(e.hours_spent))}${useBarHtml(e)}</td>
             <td class="num${remaining <= 0 ? " out" : ""}">${escapeHtml(hrs(remaining))}</td>
           </tr>`;
     }).join("");
+  }
+
+  // No allotment means no proportion to draw -- an empty track would read as
+  // "nothing spent" when the truth is "nobody has set the hours yet".
+  function useBarHtml(e) {
+    const allotted = Number(e.hours_allotted || 0);
+    if (!(allotted > 0)) return "";
+    const spent = Number(e.hours_spent || 0);
+    const pct = Math.max(0, Math.min(100, (spent / allotted) * 100));
+    const kind = pct >= 100 ? " out" : pct >= 75 ? " warn" : "";
+    const label = `${hrs(spent)} of ${hrs(allotted)} hours used`;
+    return `<div class="use-bar${kind}" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"><span style="width:${pct.toFixed(1)}%"></span></div>`;
   }
 
   // The totals follow the search: a filtered table whose footer still adds up
@@ -684,7 +761,7 @@
         + people.map(personRowHtml).join("") + newRow
       : `<p class="empty">Nobody on file yet.</p>`;
     return `
-          <h2>People at ${escapeHtml(p.name)}</h2>
+          <h2>${ICON_PEOPLE}People at ${escapeHtml(p.name)}</h2>
           <p class="hint">Your own staff list, as NCEG has it. Keep it current and your team gets
              the right people on everything we send &mdash; approvals, scheduling and research.</p>
           ${rows}
@@ -843,6 +920,33 @@
     showBanner(`${person.name || "They"} removed.`, "success");
   }
 
+  // Counts come from every engagement; hours from the live ones only. A
+  // closed engagement's leftover hours are not hours anybody still has.
+  function statsHtml(p) {
+    const all = p.engagements || [];
+    if (!all.length) return "";
+    const live = all.filter((e) => e.project_status === "in_progress" || e.project_status === "on_hold");
+    const t = live.reduce((acc, e) => ({
+      allotted: acc.allotted + Number(e.hours_allotted || 0),
+      spent: acc.spent + Number(e.hours_spent || 0),
+      remaining: acc.remaining + Number(e.hours_remaining || 0),
+    }), { allotted: 0, spent: 0, remaining: 0 });
+
+    const counts = STATUS_VIEWS
+      .map((v) => ({ v, n: inStatus(p, v.key).length }))
+      .filter((x) => x.n)
+      .map((x) => `<span><b>${x.n}</b> ${escapeHtml(x.v.label.toLowerCase())}</span>`);
+
+    const hours = live.length
+      ? [`<span title="In progress and on hold. Closed engagements are left out, so this will not match the table's total when you are looking at one status."><b>${escapeHtml(hrs(t.allotted))}</b> hours allotted</span>`,
+         `<span><b>${escapeHtml(hrs(t.spent))}</b> spent</span>`,
+         `<span><b>${escapeHtml(hrs(t.remaining))}</b> remaining</span>`]
+      : [];
+
+    const parts = [...counts, ...(hours.length ? ['<span class="sep">|</span>', ...hours] : [])];
+    return `<div class="program-stats">${parts.join("")}</div>`;
+  }
+
   function renderPrograms(programs) {
     const host = $("programs");
     if (!programs || !programs.length) {
@@ -855,12 +959,20 @@
 
       return `
         <div class="program-head">
-          <h1>${escapeHtml(p.name)}</h1>
-          <div class="code">${escapeHtml(p.code || "")}</div>
+          <div class="ph-mark">${p.logo_url
+            ? `<img src="${escapeHtml(p.logo_url)}" alt="${escapeHtml(p.name)} logo"
+                    onerror="this.closest('.ph-mark').innerHTML='<span class=\\'mono\\'>' + this.dataset.code + '</span>'"
+                    data-code="${escapeHtml((p.code || "?").slice(0, 6).toUpperCase())}" />`
+            : `<span class="mono">${escapeHtml((p.code || "?").slice(0, 6).toUpperCase())}</span>`}</div>
+          <div>
+            <h1>${escapeHtml(p.name)}</h1>
+            <div class="code">${escapeHtml(p.code || "")}</div>
+          </div>
         </div>
+        ${statsHtml(p)}
 
         <div class="card">
-          <h2>Client application link</h2>
+          <h2>${ICON_LINK}Client application link</h2>
           <!-- Greg (12/10/26): "If i were a PA i'd feel like i'm losing control
                if i send the application to my client and their response comes
                'straight to EG'. We should be more inclusive that EG and the PA
@@ -883,7 +995,7 @@
         </div>
 
         <div class="card" data-program="${escapeHtml(p.id)}">
-          <h2>Engagements and hours</h2>
+          <h2>${ICON_CHART}Engagements and hours</h2>
           <p class="hint">Where each company in your program stands on hours. Click a company to
              open its engagement dashboard, or any column heading to sort by it.</p>
           <div class="table-tools">
@@ -906,9 +1018,9 @@
               <tfoot>${footHtml(p)}</tfoot>
             </table>
           </div>
-          <p class="note">Allotted is what the team has set aside for that engagement; Used is what
-             has been logged against it so far. Hours are logged as the work happens, so Used can
-             move during the month.</p>
+          <p class="note">Allotted is what the team has set aside for that engagement; Spent is what
+             has been logged against it so far, and the bar under it shows how much of the allotment
+             that is. Hours are logged as the work happens, so Spent can move during the month.</p>
         </div>
 
         <div class="card" data-people="${escapeHtml(p.id)}">${peopleHtml(p)}</div>`;
