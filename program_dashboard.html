@@ -112,6 +112,9 @@
     margin: 0 0 18px; font-size: 12.5px; color: var(--muted);
   }
   .program-stats b { color: var(--navy); font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* Says what the hours beside it cover, so they are not read as the same
+     total the table's footer shows (Greg, 12/14/26). */
+  .program-stats .stats-label { color: var(--navy); font-weight: 600; }
   .program-stats .sep { color: var(--border); }
 
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-bottom: 18px; }
@@ -966,8 +969,18 @@
       .filter((x) => x.n)
       .map((x) => `<span><b>${x.n}</b> ${escapeHtml(x.v.label.toLowerCase())}</span>`);
 
+    // Greg (12/14/26): "why don't the hours at the top and bottom match."
+    // Because this line covers live work -- in progress AND on hold -- while
+    // the table's footer covers whichever status you are looking at. Both
+    // numbers were right and the difference was his one on-hold engagement,
+    // but the only thing saying so was a title attribute, which is to say
+    // nothing: he built this page and it still caught him.
+    // The scope is in the text now. A reader who sees "Open engagements"
+    // above and "13 engagements" below has been told why they differ before
+    // they have to wonder.
     const hours = live.length
-      ? [`<span title="In progress and on hold. Closed engagements are left out, so this will not match the table's total when you are looking at one status."><b>${escapeHtml(hrs(t.allotted))}</b> hours allotted</span>`,
+      ? [`<span class="stats-label">Open engagements:</span>`,
+         `<span><b>${escapeHtml(hrs(t.allotted))}</b> allotted</span>`,
          `<span><b>${escapeHtml(hrs(t.spent))}</b> spent</span>`,
          `<span><b>${escapeHtml(hrs(t.remaining))}</b> remaining</span>`]
       : [];
