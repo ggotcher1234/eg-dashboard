@@ -112,6 +112,21 @@
 
   .attach-remove:hover { color: var(--danger); }
 
+  /* Preview mode (Greg, 12/14/26) -- a Program Administrator looking at the
+     form they are about to send out. Submitting is turned off, because this
+     form emails the PA and the NCEG team and creates a real application the
+     moment it goes through: a PA clicking Submit to "see what happens" would
+     put a fake company into the pipeline and tell four people about it.
+     The bar is fixed and amber rather than a note in the flow, because the
+     form is long and the one thing you must not lose track of is whether
+     what you are typing counts. */
+  .preview-bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 200;
+    background: #9a6a24; color: #fff; padding: 9px 16px;
+    font-size: 13px; font-weight: 600; text-align: center; line-height: 1.4;
+  }
+  .preview-bar span { font-weight: 400; opacity: 0.92; }
+  body.is-preview { padding-top: 42px; }
   #banner { display: none; padding: 12px 16px; border-radius: 8px; font-size: 13.5px; margin-bottom: 18px; }
   #banner.error { display: block; background: #fbe9e9; color: #922f2b; border: 1px solid #f0c2c0; }
 
@@ -160,6 +175,10 @@
 </div>
 
 <div id="app-view" class="hidden">
+  <div class="preview-bar hidden" id="preview-bar">
+    Preview &mdash; this is what your client sees.
+    <span>Nothing you type here is saved or submitted.</span>
+  </div>
   <div class="app-header">
     <img id="program-logo" class="program-logo hidden" alt="" />
     <div class="program-name" id="program-name"></div>
@@ -371,6 +390,8 @@
 
       <div class="submit-row">
         <button type="submit" class="btn-primary" id="submit-btn">Submit Application</button>
+        <!-- Label swapped in preview by the boot code, so the button still
+             looks like the real one but says what it will do. -->
         <div id="submit-error" class="hidden"></div>
       </div>
     </form>
@@ -412,6 +433,12 @@
 
   // Which Program is this application for? Mirrors resolveSlug() in
   // client_public.html, for the same reason.
+  // ?preview=1, set by the Preview button on the Program Administrator's
+  // dashboard. Readable from location.search on both link shapes: the
+  // /apply/<code> rewrite is server-side, so the address bar still carries
+  // whatever query the PA opened.
+  const IS_PREVIEW = new URLSearchParams(location.search).get("preview") === "1";
+
   function resolveProgramCode() {
     // ?program= always wins when present -- every link generated before the
     // short form existed looks like this, and they are permanent, printed
@@ -542,6 +569,16 @@
     }
     $("loading-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
+
+    // Only once the form is actually on screen: the invalid-code and
+    // closed-program views return before this, and a preview bar over
+    // "this program isn't accepting applications" would be nonsense.
+    if (IS_PREVIEW) {
+      document.body.classList.add("is-preview");
+      $("preview-bar").classList.remove("hidden");
+      $("submit-btn").textContent = "Submit Application (disabled in preview)";
+      document.title = "Preview \u2014 " + document.title;
+    }
   }
 
   // ---------- Submit ----------
@@ -581,6 +618,17 @@
     e.preventDefault();
     clearBanner();
     clearFieldErrors();
+
+    // Before validation, not after: in preview the point is that nothing
+    // leaves the page, and that should hold whether or not the form is
+    // filled in correctly.
+    if (IS_PREVIEW) {
+      const submitError = $("submit-error");
+      submitError.textContent = "This is a preview \u2014 nothing was submitted. Send the application link to your client and their answers will come through for real.";
+      submitError.classList.remove("hidden");
+      submitError.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
 
     if (!form.checkValidity()) {
       const invalidFields = [...form.querySelectorAll(":invalid")];
