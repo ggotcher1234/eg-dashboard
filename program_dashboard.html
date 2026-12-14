@@ -695,6 +695,20 @@
     card.querySelectorAll("[data-status-view]").forEach((b) => {
       b.setAttribute("aria-pressed", b.dataset.statusView === v.status ? "true" : "false");
     });
+    // The strip is outside the card, so it is refreshed by id rather than
+    // found within it. Without this the top would keep the figures for
+    // whichever view happened to be open when the page loaded -- which is
+    // the bug this whole change exists to remove.
+    const strip = document.querySelector(`[data-stats="${p.id}"]`);
+    if (strip) {
+      const keep = strip.querySelectorAll(".sep");
+      const divider = keep.length ? [...strip.children].indexOf(keep[keep.length - 1]) : -1;
+      if (divider >= 0) {
+        const head = [...strip.children].slice(0, divider + 1).map((el) => el.outerHTML);
+        strip.innerHTML = head.concat(hoursPartsHtml(p)).join("");
+      }
+    }
+
     const count = card.querySelector(".match-count");
     if (count) {
       const shown = visibleRows(p).length;
@@ -952,41 +966,58 @@
     showBanner(`${person.name || "They"} removed.`, "success");
   }
 
-  // Counts come from every engagement; hours from the live ones only. A
-  // closed engagement's leftover hours are not hours anybody still has.
+  // Greg (12/14/26): "i don't understand the difference in the top hours and
+  // the bottom hours. make them clear or make them match."
+  //
+  // Match. They used to answer two different questions -- this line covered
+  // live work (in progress AND on hold), the table's footer covered whatever
+  // status you were looking at -- and both were right, which is exactly why
+  // it was no good. Two correct totals that disagree is a thing to work out,
+  // and a label saying so did not help: that was the previous attempt, and it
+  // did not survive first contact with the person who built the page.
+  //
+  // So there is one total now, computed from visibleRows() -- the same list
+  // the footer adds up, status filter and search box included. They cannot
+  // drift, because they are the same arithmetic over the same rows.
+  //
+  // The counts either side of the divider still cover the whole program:
+  // "13 in progress, 1 on hold, 1 closed" is the shape of the place, and
+  // nothing else on the page claims otherwise.
   function statsHtml(p) {
     const all = p.engagements || [];
     if (!all.length) return "";
-    const live = all.filter((e) => e.project_status === "in_progress" || e.project_status === "on_hold");
-    const t = live.reduce((acc, e) => ({
-      allotted: acc.allotted + Number(e.hours_allotted || 0),
-      spent: acc.spent + Number(e.hours_spent || 0),
-      remaining: acc.remaining + Number(e.hours_remaining || 0),
-    }), { allotted: 0, spent: 0, remaining: 0 });
 
     const counts = STATUS_VIEWS
       .map((v) => ({ v, n: inStatus(p, v.key).length }))
       .filter((x) => x.n)
       .map((x) => `<span><b>${x.n}</b> ${escapeHtml(x.v.label.toLowerCase())}</span>`);
 
-    // Greg (12/14/26): "why don't the hours at the top and bottom match."
-    // Because this line covers live work -- in progress AND on hold -- while
-    // the table's footer covers whichever status you are looking at. Both
-    // numbers were right and the difference was his one on-hold engagement,
-    // but the only thing saying so was a title attribute, which is to say
-    // nothing: he built this page and it still caught him.
-    // The scope is in the text now. A reader who sees "Open engagements"
-    // above and "13 engagements" below has been told why they differ before
-    // they have to wonder.
-    const hours = live.length
-      ? [`<span class="stats-label">Open engagements:</span>`,
-         `<span><b>${escapeHtml(hrs(t.allotted))}</b> allotted</span>`,
-         `<span><b>${escapeHtml(hrs(t.spent))}</b> spent</span>`,
-         `<span><b>${escapeHtml(hrs(t.remaining))}</b> remaining</span>`]
-      : [];
+    const parts = [...counts, '<span class="sep">|</span>', ...hoursPartsHtml(p)];
+    return `<div class="program-stats" data-stats="${escapeHtml(p.id)}">${parts.join("")}</div>`;
+  }
 
-    const parts = [...counts, ...(hours.length ? ['<span class="sep">|</span>', ...hours] : [])];
-    return `<div class="program-stats">${parts.join("")}</div>`;
+  // Named for the view being totalled, so the number is anchored to
+  // something on screen rather than floating free: "In Progress: 333.5
+  // allotted" above, "13 engagements ... 333.5" below.
+  function hoursPartsHtml(p) {
+    const v = viewFor(p.id);
+    const list = visibleRows(p);
+    const view = STATUS_VIEWS.find((x) => x.key === v.status);
+    const label = (view && view.label) || "";
+    // No special case for an empty list: the footer prints 0 / 0 / 0 when a
+    // search matches nothing, so this does too. Prose here instead of zeros
+    // was the one place the two still disagreed.
+    const t = list.reduce((acc, e) => ({
+      allotted: acc.allotted + Number(e.hours_allotted || 0),
+      spent: acc.spent + Number(e.hours_spent || 0),
+      remaining: acc.remaining + Number(e.hours_remaining || 0),
+    }), { allotted: 0, spent: 0, remaining: 0 });
+    return [
+      `<span class="stats-label">${escapeHtml(label)}:</span>`,
+      `<span><b>${escapeHtml(hrs(t.allotted))}</b> allotted</span>`,
+      `<span><b>${escapeHtml(hrs(t.spent))}</b> spent</span>`,
+      `<span><b>${escapeHtml(hrs(t.remaining))}</b> remaining</span>`,
+    ];
   }
 
   function renderPrograms(programs) {
