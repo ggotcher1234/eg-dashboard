@@ -2292,8 +2292,21 @@
     if (!keepScroll) log.scrollTop = log.scrollHeight;
   }
 
-  async function postMessage(text) {
-    const body = String(text || "").trim();
+  // NOT named postMessage. This is a top-level function declaration in a
+  // classic script, so its name goes onto `window` -- and `window.postMessage`
+  // is the browser's cross-document messaging API, which the page, its
+  // iframe panes and every installed extension call constantly. Shadowing it
+  // turned each of those calls into a database insert: String(someObject) is
+  // "[object Object]", and by 12/14/26 this table held 79,182 such rows
+  // against 4 real messages, all authored by whoever happened to be signed
+  // in. Greg: "why does this engagement show Rita in the Team Chat."
+  //
+  // The type guard is not redundant with the rename. Anything that reaches
+  // this function with a non-string has not come from the composer, and the
+  // one thing it must not do is write.
+  async function sendChatMessage(text) {
+    if (typeof text !== "string") return false;
+    const body = text.trim().slice(0, 4000);
     if (!body || !activeClient || !currentUser) return false;
     const { error } = await sb.from("client_messages").insert({
       client_id: activeClient.id,
@@ -2351,7 +2364,7 @@
       // Cleared up front: the message is almost always accepted, and leaving
       // the text sitting there invites a second press. Put back on failure.
       input.value = "";
-      const ok = await postMessage(text);
+      const ok = await sendChatMessage(text);
       if (!ok) input.value = text;
       // Posting counts as having seen everything above it.
       else await markChatSeen();

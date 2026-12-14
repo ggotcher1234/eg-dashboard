@@ -1,0 +1,41 @@
+-- 211_team_chat_object_object.sql
+--
+-- Greg (12/14/26): "why does this engagement show Rita in the Team Chat. It
+-- shouldn't show anyone's name to start until someone posts a message for
+-- the team."
+--
+-- Nobody had posted. The Team Chat on client_control_center.html declared
+--
+--     async function postMessage(text) { ... insert into client_messages ... }
+--
+-- at the top level of a classic <script>. A top-level function declaration
+-- in a classic script becomes a property of `window`, so that line replaced
+-- window.postMessage -- the browser's cross-document messaging API, which
+-- the page's own iframe panes, the browser and every installed extension
+-- call constantly and unprompted.
+--
+-- Each of those calls therefore ran the chat's insert. The argument is a
+-- structured message object, String(obj) is "[object Object]", and the
+-- author is whoever is signed in. Rita's name was on them because Rita was
+-- the one with the page open.
+--
+-- Damage as found on 12/14/26:
+--
+--     junk rows ("[object Object]")   79,182
+--     real messages                        4   (all Chestnut Ridge Workshop)
+--     engagements affected                 8
+--     distinct authors                     1   (Rita Benson)
+--
+-- Bursts match whoever had a Team & Hours page open: 16,769 rows on Vision
+-- Associates in 27 minutes, 44,307 on LiCap over two days.
+--
+-- The code fix is the rename to sendChatMessage(), plus a typeof guard so
+-- that anything reaching it with a non-string refuses to write. This file
+-- clears what was already stored.
+--
+-- Applied 12/14/26: removed 79,182 rows, left 4. Safe to re-run.
+
+delete from client_messages where body = '[object Object]';
+
+-- Audit for the same hazard across the app found no other top-level
+-- declaration shadowing a window API on any dashboard page.
