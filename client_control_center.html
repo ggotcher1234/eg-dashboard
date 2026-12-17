@@ -721,7 +721,83 @@
   /* ---------- Team & Hours table (ported from client_workspace.html) ---------- */
   table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 8px; }
-  @media (max-width: 640px) { .table-scroll table { min-width: 560px; } }
+  /* Greg (12/17/26), looking at this pane on his phone. The rule that used
+     to live here pinned the table to a 560px minimum inside a sideways
+     scroller. On a 440pt screen that put Spent and Remaining off the right
+     edge -- and the Spent figure IS the control you tap to log time, so the
+     one job worth doing on a phone was behind a horizontal swipe on every
+     row. Logging hours is the whole reason this page gets opened away from a
+     desk, so below 640px the table stops being a table.
+
+     Each work area becomes a card: name, then who holds it, then the three
+     figures side by side under their own labels. Nothing is off screen and
+     nothing scrolls sideways. The names stop wrapping to three lines as a
+     bonus -- "Market Research 1" was doing that only because the column was
+     squeezed next to a dropdown. */
+  @media (max-width: 640px) {
+    .table-scroll { overflow-x: visible; }
+    /* The whole table drops out of table layout, not just the rows. A <tr>
+       set to grid inside a tbody that is still table-row-group stays
+       shrink-to-fit -- 1fr then resolves against the row's own content
+       width, and the cards came out 64px wide inside a 381px table. */
+    .tw-table, .tw-table tbody, .tw-table tfoot { display: block; width: 100%; }
+    .tw-table { min-width: 0; }
+    .tw-table thead, .tw-table colgroup { display: none; }
+
+    .tw-table tbody tr,
+    .tw-table tfoot tr {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-areas: "area area area" "person person person" "allot spent remain";
+      gap: 7px 10px;
+      padding: 12px 2px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tw-table tbody td,
+    .tw-table tfoot td { display: block; border: none; padding: 0; white-space: normal; }
+    .tw-table tbody td:nth-child(1) { grid-area: area; font-weight: 700; font-size: 14px; }
+    .tw-table tbody td:nth-child(2) { grid-area: person; }
+    /* !important because the cells carry an inline text-align:right, which
+       otherwise wins and leaves each figure adrift from its own label. */
+    .tw-table tbody td:nth-child(3) { grid-area: allot; text-align: left !important; }
+    .tw-table tbody td:nth-child(4) { grid-area: spent; text-align: left !important; }
+    .tw-table tbody td:nth-child(5) { grid-area: remain; text-align: left !important; font-size: 15px; font-weight: 600; }
+    .tw-table tfoot td { text-align: left !important; }
+
+    /* The header row is gone, so each figure carries its own label. */
+    .tw-table td[data-label]::before,
+    .tw-table tfoot td[id^="tw-total-"]::before {
+      display: block; font-size: 10px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.4px; color: var(--muted); margin-bottom: 1px;
+    }
+    .tw-table td[data-label]::before { content: attr(data-label); }
+    #tw-total-planned::before   { content: "Allotted"; }
+    #tw-total-used::before      { content: "Spent"; }
+    #tw-total-remaining::before { content: "Remaining"; }
+
+    /* Allotted is an input with a transparent border, which on a phone reads
+       as plain text -- nothing says it can be changed. */
+    /* Wide enough to tap, not so wide that a single digit sits in a box a
+       third of the screen across. */
+    .tw-table .row-input { text-align: left; border-color: var(--border); background: #fff; padding: 7px 8px; max-width: 86px; }
+    .tw-table .spent-cell { justify-content: flex-start; }
+    /* A number you tap needs to be big enough to tap. */
+    .tw-table .spent-link { min-height: 34px; display: inline-flex; align-items: center; padding: 0 4px; font-size: 15px; }
+    .tw-table .area-link { text-align: left; font-size: 14px; }
+    .tw-table .row-select { padding: 8px 7px; font-size: 14px; }
+
+    /* Totals: the label spans, the three figures line up under the rows above. */
+    .tw-table tfoot td:nth-child(1) { grid-area: area; }
+    .tw-table tfoot td:nth-child(2) { grid-area: allot; }
+    .tw-table tfoot td:nth-child(3) { grid-area: spent; }
+    .tw-table tfoot td:nth-child(4) { grid-area: remain; }
+    .tw-table tfoot tr { grid-template-areas: "area area area" "allot spent remain"; }
+
+    /* Add Specialist: a button and a name list, and three cells that never
+       hold anything on this row. */
+    #tw-add-row { grid-template-areas: "area area area" "person person person"; }
+    #tw-add-row td:nth-child(n+3) { display: none; }
+  }
   /* Greg (10/6/26): "make this header the same color as the header rows on
      the engagement page." Same sage as .eng-program-header on index.html --
      background, text and rules all matched, and both pages already resolve
@@ -1426,7 +1502,7 @@
             <div id="tw-total-note" class="engagement-summary"></div>
 
             <div class="table-scroll">
-              <table style="table-layout:fixed;">
+              <table class="tw-table" style="table-layout:fixed;">
                 <!-- Widths are set in renderTeamTable, not here: the actions column
                      only exists when some row actually has a Remove button on it.
                      Since Unassign went, a standard seven-row engagement has none,
@@ -4047,9 +4123,9 @@
       tr.innerHTML = `
         <td>${areaCell}</td>
         <td>${personCell}</td>
-        <td style="text-align:right;"><input type="number" class="row-input row-hours-input" min="0" step="0.5" value="${Number(r.hours_allotted)}" ${canManage ? "" : "disabled"} /></td>
-        <td style="white-space:nowrap;">${usedCell}</td>
-        <td style="text-align:right; white-space:nowrap;">${remainingCell}</td>
+        <td data-label="Allotted" style="text-align:right;"><input type="number" class="row-input row-hours-input" min="0" step="0.5" value="${Number(r.hours_allotted)}" ${canManage ? "" : "disabled"} /></td>
+        <td data-label="Spent" style="white-space:nowrap;">${usedCell}</td>
+        <td data-label="Remaining" style="text-align:right; white-space:nowrap;">${remainingCell}</td>
       `;
       tbody.appendChild(tr);
     }
