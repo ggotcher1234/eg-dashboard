@@ -211,8 +211,6 @@
   .tasks-due input { width: auto; margin: 0; padding: 2px 6px; font-size: 12px; }
   .tasks-due-read { font-weight: 600; color: var(--navy); font-variant-numeric: tabular-nums; }
   .tasks-due-read.is-unset { font-weight: 500; color: var(--muted); }
-  .tasks-hide-wrap { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 500; white-space: nowrap; }
-  .tasks-hide-wrap input { width: auto; margin: 0; }
   .tasks-progress { height: 3px; border-radius: 999px; background: #e8ecee; overflow: hidden; margin: 0 0 6px; }
   .tasks-progress > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.25s ease; }
 
@@ -1067,10 +1065,6 @@
                 <input type="date" id="tasks-due" />
                 <span class="tasks-due-read" id="tasks-due-read" hidden></span>
               </div>
-              <label class="tasks-hide-wrap">
-                <input type="checkbox" id="tasks-hide-done" />
-                <span>Hide completed</span>
-              </label>
             </div>
           </div>
           <div class="tasks-progress"><i id="tasks-progress-bar" style="width:0%"></i></div>
@@ -1474,8 +1468,6 @@
     }
   }
 
-  wireHideDoneToggle();
-
   async function loadClient(clientId) {
     const { data: client, error } = await sb.from("clients").select("*, econ_dev_companies(name)").eq("id", clientId).single();
     if (error || !client) {
@@ -1694,7 +1686,6 @@
   // Set by loadEngagementSpecialists(). Admins and this engagement's Team
   // Lead edit the research due date; everybody else reads it.
   let viewerIsLead = false;
-  let hideDoneTasks = false;
   // Which tasks are expanded. Originally one at a time, which I chose and
   // Greg never asked for -- his words were "accordian style dropdowns for
   // each question", one per question.
@@ -2488,7 +2479,6 @@
     $("tasks-progress-bar").style.width = total ? `${Math.round((doneCount / total) * 100)}%` : "0%";
 
     const rows = allQuestions
-      .filter((q) => !(hideDoneTasks && q.completed_at))
       .slice()
       .sort((a, b) => {
         // Done last, then soonest due, then Controlling Document order.
@@ -2538,8 +2528,8 @@
     // An open question takes the whole card: the other rows go away so the
     // one being worked on is the only thing on screen (Greg, 11/1/26).
     // Clicking it again rolls it up and the list comes back. If the open
-    // question is no longer in rows -- completed with Hide completed on --
-    // the focus is dropped rather than leaving an empty card.
+    // question is no longer in the list at all, the focus is dropped rather
+    // than leaving an empty card.
     let focusId = openTaskIds.size === 1 ? [...openTaskIds][0] : null;
     if (focusId && !rows.some((q) => q.id === focusId)) { openTaskIds.clear(); openTaskPanel = null; focusId = null; }
     const visible = focusId ? rows.filter((q) => q.id === focusId) : rows;
@@ -2808,12 +2798,6 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && openTaskIds.size) { openTaskIds.clear(); renderTaskList(); }
   });
-
-  function wireHideDoneToggle() {
-    const box = $("tasks-hide-done");
-    if (!box) return;
-    box.addEventListener("change", () => { hideDoneTasks = box.checked; renderTaskList(); });
-  }
 
   // ---------- The research email (Greg, 10/20/26) ----------
   //
