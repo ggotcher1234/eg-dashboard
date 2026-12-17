@@ -734,7 +734,35 @@
      nothing scrolls sideways. The names stop wrapping to three lines as a
      bonus -- "Market Research 1" was doing that only because the column was
      squeezed next to a dropdown. */
+  /* The row you hold, which is the only one you can log against. A quiet
+     left edge rather than a fill: with two of seven marked, a tint would
+     read as a warning. */
+  .tw-table tbody tr.tw-mine td:first-child { box-shadow: inset 3px 0 0 var(--accent); padding-left: 9px; }
+  .tw-table.tw-only-mine tbody tr:not(.tw-mine),
+  .tw-table.tw-only-mine #tw-add-row { display: none; }
+
+  .tw-filter { margin: 0 0 10px; }
+  .tw-chip {
+    font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    padding: 6px 13px; border-radius: 999px; border: 1px solid var(--border);
+    background: #fff; color: var(--navy);
+  }
+  .tw-chip:hover { border-color: var(--navy-light); }
+  .tw-chip[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
+
+  .cm-details-toggle {
+    display: none; font: inherit; font-size: 12.5px; font-weight: 600;
+    background: none; border: none; padding: 2px 0; margin: 2px 0 6px;
+    color: var(--navy-light); cursor: pointer; text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
   @media (max-width: 640px) {
+    .cm-details-toggle { display: inline-block; }
+    #cm-details { display: none; }
+    #cm-details.is-open { display: block; }
+    .tw-chip { padding: 8px 15px; font-size: 13.5px; }
+
     .table-scroll { overflow-x: visible; }
     /* The whole table drops out of table layout, not just the rows. A <tr>
        set to grid inside a tbody that is still table-row-group stays
@@ -1361,9 +1389,17 @@
           <div class="ccc-summary">
             <div class="ccc-summary-main">
             <h2 id="cm-name"></h2>
-            <div id="cm-program"></div>
-            <div id="cm-team-lead"></div>
-            <div id="cm-contact" class="hidden"></div>
+            <!-- Greg (12/17/26): on his phone the first work area started 420
+                 points down a 956 point screen -- the whole of the first
+                 screenful was the header. Program, Team Lead and Contact go
+                 behind a tap below 640px; the name and the status stay. The
+                 button is display:none on a desktop, where there is room. -->
+            <button type="button" class="cm-details-toggle" id="cm-details-toggle" aria-expanded="false" aria-controls="cm-details">Details</button>
+            <div id="cm-details">
+              <div id="cm-program"></div>
+              <div id="cm-team-lead"></div>
+              <div id="cm-contact" class="hidden"></div>
+            </div>
             <span class="status-badge-wrap">
               <!-- Greg (11/1/26): the green status dot that sat here is gone.
                    An open engagement is in progress by definition, so a dot
@@ -1500,6 +1536,13 @@
                  engagement and what is left" before the first keystroke.
                  Still updates live as hours are typed -- see renderTotalsNote. -->
             <div id="tw-total-note" class="engagement-summary"></div>
+            <!-- Greg (12/17/26). On a seven-slot engagement you hold one or
+                 two rows and can only log against those; the rest are there
+                 to scroll past. Shown only when it would actually narrow
+                 anything -- you hold a row, and not all of them. -->
+            <div class="tw-filter hidden" id="tw-filter">
+              <button type="button" class="tw-chip" id="tw-mine-only" aria-pressed="false">Only mine</button>
+            </div>
 
             <div class="table-scroll">
               <table class="tw-table" style="table-layout:fixed;">
@@ -3319,7 +3362,13 @@
 
     let html = "";
     if (showReopen) html = `<button type="button" class="status-reopen" id="cm-reopen-btn">Reopen</button>`;
-    else if (client.project_status === "in_progress" && canHold) html = `<button type="button" class="status-reopen" id="cm-hold-open">Put on hold</button>`;
+    // Greg (12/17/26): "make put on hold, which is only for admins, say
+    // change status instead of put on hold." It is the way in to the status
+    // controls rather than one specific act, and on a phone it sits at thumb
+    // height directly above the work -- a button that announces it will stop
+    // the engagement is the last thing to invite a stray tap. The form it
+    // opens still says Put on hold on the button that does it.
+    else if (client.project_status === "in_progress" && canHold) html = `<button type="button" class="status-reopen" id="cm-hold-open">Change status</button>`;
     else if (onHold && canHold) html = `<button type="button" class="status-reopen" id="cm-hold-edit">Edit hold</button><button type="button" class="status-reopen" id="cm-hold-off">Take off hold</button>`;
     box.innerHTML = html;
     box.classList.toggle("hidden", !html);
@@ -4127,12 +4176,57 @@
         <td data-label="Spent" style="white-space:nowrap;">${usedCell}</td>
         <td data-label="Remaining" style="text-align:right; white-space:nowrap;">${remainingCell}</td>
       `;
+      if (person && currentUser && person.id === currentUser.id) tr.classList.add("tw-mine");
       tbody.appendChild(tr);
     }
     // No Admin/QC rows on this engagement -- the boundary is the end of the table.
     placeAddRow();
+    renderMineFilter();
 
-    // A fixed slot that has no database row yet is created on first use --
+    // Kept outside renderTeamTable because that function rebuilds the whole
+  // body on every save -- the chip would otherwise forget itself the moment
+  // somebody typed an hour into the row they had just filtered to.
+  let twMineOnly = false;
+
+  function renderMineFilter() {
+    const wrap = $("tw-filter");
+    const btn = $("tw-mine-only");
+    const table = document.querySelector(".tw-table");
+    if (!wrap || !btn || !table) return;
+
+    const rows = [...$("tw-tbody").querySelectorAll("tr")].filter((r) => r.id !== "tw-add-row");
+    const mine = rows.filter((r) => r.classList.contains("tw-mine")).length;
+    // Nothing to narrow: you hold none of them, or you hold all of them.
+    const useful = mine > 0 && mine < rows.length;
+    wrap.classList.toggle("hidden", !useful);
+    if (!useful) {
+      twMineOnly = false;
+      table.classList.remove("tw-only-mine");
+      btn.setAttribute("aria-pressed", "false");
+      return;
+    }
+    btn.textContent = twMineOnly ? `Only mine (${mine})` : "Only mine";
+    btn.setAttribute("aria-pressed", twMineOnly ? "true" : "false");
+    table.classList.toggle("tw-only-mine", twMineOnly);
+
+    if (!btn.dataset.wired) {
+      btn.dataset.wired = "1";
+      btn.addEventListener("click", () => { twMineOnly = !twMineOnly; renderMineFilter(); });
+    }
+  }
+
+  (function wireDetailsToggle() {
+    const btn = $("cm-details-toggle");
+    const box = $("cm-details");
+    if (!btn || !box) return;
+    btn.addEventListener("click", () => {
+      const open = box.classList.toggle("is-open");
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      btn.textContent = open ? "Hide details" : "Details";
+    });
+  })();
+
+  // A fixed slot that has no database row yet is created on first use --
     // whether that use is picking a person or typing hours. Returns the new
     // row's id, or null if the insert failed (the caller has already told
     // the user).
