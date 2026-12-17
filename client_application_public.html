@@ -332,18 +332,10 @@
             </select>
           </div>
         </div>
-        <div class="arow">
-          <div class="arow-label"><span class="req">*</span>2025 FTE Employee Count</div>
-          <div class="arow-field"><input type="number" id="f-fte-2025" required autocomplete="off" /></div>
-        </div>
-        <div class="arow">
-          <div class="arow-label"><span class="req">*</span>2024 FTE Employee Count</div>
-          <div class="arow-field"><input type="number" id="f-fte-2024" required autocomplete="off" /></div>
-        </div>
-        <div class="arow">
-          <div class="arow-label"><span class="req">*</span>2023 FTE Employee Count</div>
-          <div class="arow-field"><input type="number" id="f-fte-2023" required autocomplete="off" /></div>
-        </div>
+        <!-- Rendered by fillYearRows() below, not typed out: the years roll
+             on 1 January and nobody should have to edit this file to make
+             that happen (Chris, 12/17/26). -->
+        <div id="fte-year-rows"></div>
 
         <div class="arow">
           <div class="arow-label"><span class="req">*</span>Do you have between $1&ndash;50 million in annual gross income?</div>
@@ -355,18 +347,7 @@
             </select>
           </div>
         </div>
-        <div class="arow">
-          <div class="arow-label"><span class="req">*</span>2025 Annual Gross Income (USD)</div>
-          <div class="arow-field"><input type="text" inputmode="decimal" class="money-input" id="f-rev-2025" required autocomplete="off" /></div>
-        </div>
-        <div class="arow">
-          <div class="arow-label"><span class="req">*</span>2024 Annual Gross Income (USD)</div>
-          <div class="arow-field"><input type="text" inputmode="decimal" class="money-input" id="f-rev-2024" required autocomplete="off" /></div>
-        </div>
-        <div class="arow">
-          <div class="arow-label"><span class="req">*</span>2023 Annual Gross Income (USD)</div>
-          <div class="arow-field"><input type="text" inputmode="decimal" class="money-input" id="f-rev-2023" required autocomplete="off" /></div>
-        </div>
+        <div id="rev-year-rows"></div>
 
         <div class="arow">
           <div class="arow-label"><span class="req">*</span>Sales to External Markets (outside city)?</div>
@@ -433,6 +414,48 @@
 
   // Which Program is this application for? Mirrors resolveSlug() in
   // client_public.html, for the same reason.
+  // Chris (12/17/26): "every year we have to update the application so that
+  // we ask for the previous four years employment and revenue. Is there a way
+  // to have the software do that automatically? First of the year." Three
+  // years, he settled on afterwards -- "Four was the original but that was
+  // more useful in the Covid year than it is now."
+  //
+  // The three completed years before this one, newest first. In December 2026
+  // that is 2025, 2024, 2023 -- exactly what the form asked before this
+  // change, so nothing moves until the new year. On 1 January 2027 it becomes
+  // 2026, 2025, 2024 on its own.
+  //
+  // No accounting cutoff to wait for: an application is a form, not a filing,
+  // so the roll happens on the 1st (Greg, 12/17/26).
+  const YEAR_COUNT = 3;
+  function applicationYears(now) {
+    const y = (now || new Date()).getFullYear();
+    return Array.from({ length: YEAR_COUNT }, (_, i) => y - 1 - i);
+  }
+
+  // Ids stay f-fte-<year> / f-rev-<year>, the same shape they had when they
+  // were typed out, so money formatting and validation keep working unchanged.
+  function fillYearRows() {
+    const years = applicationYears();
+    const fteHost = $("fte-year-rows");
+    const revHost = $("rev-year-rows");
+    if (fteHost) {
+      fteHost.innerHTML = years.map((y) => `
+        <div class="arow">
+          <div class="arow-label"><span class="req">*</span>${y} FTE Employee Count</div>
+          <div class="arow-field"><input type="number" id="f-fte-${y}" required autocomplete="off" /></div>
+        </div>`).join("");
+    }
+    if (revHost) {
+      revHost.innerHTML = years.map((y) => `
+        <div class="arow">
+          <div class="arow-label"><span class="req">*</span>${y} Annual Gross Income (USD)</div>
+          <div class="arow-field"><input type="text" inputmode="decimal" class="money-input" id="f-rev-${y}" required autocomplete="off" /></div>
+        </div>`).join("");
+    }
+  }
+  fillYearRows();
+
   // ?preview=1, set by the Preview button on the Program Administrator's
   // dashboard. Readable from location.search on both link shapes: the
   // /apply/<code> rewrite is server-side, so the address bar still carries
@@ -682,13 +705,26 @@
       "f-s-phone": $("f-s-phone").value.trim(),
       "f-naics": $("f-naics").value.trim(),
       "f-fte-range": yesNo("f-fte-range"),
-      "f-fte-2025": $("f-fte-2025").value,
-      "f-fte-2024": $("f-fte-2024").value,
-      "f-fte-2023": $("f-fte-2023").value,
       "f-sales-range": yesNo("f-sales-range"),
-      "f-rev-2025": moneyValue("f-rev-2025"),
-      "f-rev-2024": moneyValue("f-rev-2024"),
-      "f-rev-2023": moneyValue("f-rev-2023"),
+      // One array instead of six fixed keys, so the function stores whatever
+      // years the form asked for rather than the three it was written around.
+      financials: applicationYears().map((y) => ({
+        year: y,
+        fte: $(`f-fte-${y}`) ? $(`f-fte-${y}`).value : "",
+        revenue: $(`f-rev-${y}`) ? moneyValue(`f-rev-${y}`) : "",
+      })),
+      // The old per-year keys go too, for as long as they still mean
+      // something. The page deploys on a push and the Edge Function deploys
+      // by hand, so for a while one will be newer than the other -- and an
+      // application that quietly loses its employment and revenue figures
+      // would not announce itself. Sending both shapes means either version
+      // of the function reads a submission correctly. These keys stop
+      // matching the columns they were named for on 1 January, by which time
+      // the new function is what answers; they can come out after that.
+      ...Object.fromEntries(applicationYears().flatMap((y) => [
+        [`f-fte-${y}`, $(`f-fte-${y}`) ? $(`f-fte-${y}`).value : ""],
+        [`f-rev-${y}`, $(`f-rev-${y}`) ? moneyValue(`f-rev-${y}`) : ""],
+      ])),
       "f-sales-external": yesNo("f-sales-external"),
       "f-pct-instate": $("f-pct-instate").value,
       "f-top-issues": $("f-top-issues").value.trim(),

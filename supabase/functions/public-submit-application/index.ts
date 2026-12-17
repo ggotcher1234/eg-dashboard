@@ -258,12 +258,10 @@ Deno.serve(async (req: Request) => {
       })(),
       naics_code: strOrNull(incomingData["f-naics"]),
       fte_range_10_to_100: incomingData["f-fte-range"],
-      fte_2023: numOrNull(incomingData["f-fte-2023"]),
-      fte_2024: numOrNull(incomingData["f-fte-2024"]),
-      fte_2025: numOrNull(incomingData["f-fte-2025"]),
-      revenue_2023: numOrNull(incomingData["f-rev-2023"]),
-      revenue_2024: numOrNull(incomingData["f-rev-2024"]),
-      revenue_2025: numOrNull(incomingData["f-rev-2025"]),
+      // The year figures are no longer columns on this row -- they go into
+      // application_financials below, one row per year, so the form can roll
+      // its years on 1 January without anyone adding columns (Chris,
+      // 12/17/26).
       sales_1_to_50m: incomingData["f-sales-range"],
       sales_primarily_external: incomingData["f-sales-external"],
       woman_owned: false,
@@ -290,6 +288,60 @@ Deno.serve(async (req: Request) => {
       .single();
 
     if (insertErr) return jsonResponse({ error: insertErr.message }, 400);
+
+    // ---------- Employment and revenue by year ----------
+    // Whatever years the form asked for, rather than three the function
+    // knows the names of. Years are bounded and de-duplicated here because
+    // this payload arrives from a public page: the form sends three recent
+    // years, and nothing else is worth storing.
+    //
+    // Both shapes are accepted on purpose. A company can have the
+    // application open in a tab for days, so a form served before this change
+    // may still arrive after it, carrying the old f-fte-2025 / f-rev-2025
+    // keys. Those are read when no financials array is present, and the page
+    // and the function can therefore be deployed in either order.
+    const thisYear = new Date().getUTCFullYear();
+    const legacyFinancials = () => {
+      const byYear: Record<number, { fte: unknown; revenue: unknown }> = {};
+      for (const key of Object.keys(incomingData)) {
+        const m = /^f-(fte|rev)-(\d{4})$/.exec(key);
+        if (!m) continue;
+        const year = Number(m[2]);
+        byYear[year] = byYear[year] || { fte: null, revenue: null };
+        if (m[1] === "fte") byYear[year].fte = incomingData[key];
+        else byYear[year].revenue = incomingData[key];
+      }
+      return Object.entries(byYear).map(([year, v]) => ({ year: Number(year), ...v }));
+    };
+
+    const seen = new Set<number>();
+    const submitted = Array.isArray(incomingData.financials) && incomingData.financials.length
+      ? incomingData.financials
+      : legacyFinancials();
+    const financials = submitted
+      .map((f: Record<string, unknown>) => ({
+        year: numOrNull(f?.year),
+        fte: numOrNull(f?.fte),
+        revenue: numOrNull(f?.revenue),
+      }))
+      .filter((f) => {
+        if (f.year === null || !Number.isInteger(f.year)) return false;
+        if (f.year < thisYear - 10 || f.year > thisYear) return false;
+        if (seen.has(f.year)) return false;
+        seen.add(f.year);
+        return f.fte !== null || f.revenue !== null;
+      })
+      .map((f) => ({ application_id: inserted.id, year: f.year, fte: f.fte, revenue: f.revenue }));
+
+    if (financials.length) {
+      const { error: finErr } = await adminClient
+        .from("application_financials")
+        .insert(financials);
+      // Not fatal. The application itself is in and the admins are about to
+      // be told about it; losing the application over three numbers that can
+      // be typed in on the review screen would be the worse trade.
+      if (finErr) console.error("application_financials insert failed", finErr.message);
+    }
 
     // ---------- Notify every Admin ----------
     // Greg (9/14/26): "Every admin needs to get an email notification and a

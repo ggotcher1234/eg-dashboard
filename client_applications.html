@@ -1185,22 +1185,10 @@
         <!-- Paired by year (Greg, 8/29/26): Revenue and FTEs for the same
              year on the same row, newest year first, instead of an all-FTEs
              block followed by an all-Revenue block. -->
-        <div class="grid-2">
-          <div class="field"><label>Revenue (2025)</label><input type="text" inputmode="decimal" class="money-input" id="e-rev-2025" autocomplete="off" /></div>
-          <div class="field"><label>FTEs (2025)</label><input type="number" id="e-fte-2025" autocomplete="off" /></div>
-        </div>
-        <div class="grid-2">
-          <div class="field"><label>Revenue (2024)</label><input type="text" inputmode="decimal" class="money-input" id="e-rev-2024" autocomplete="off" /></div>
-          <div class="field"><label>FTEs (2024)</label><input type="number" id="e-fte-2024" autocomplete="off" /></div>
-        </div>
-        <div class="grid-2">
-          <div class="field"><label>Revenue (2023)</label><input type="text" inputmode="decimal" class="money-input" id="e-rev-2023" autocomplete="off" /></div>
-          <div class="field"><label>FTEs (2023)</label><input type="number" id="e-fte-2023" autocomplete="off" /></div>
-        </div>
-        <div class="grid-2">
-          <div class="field"><label>Revenue (2022)</label><input type="text" inputmode="decimal" class="money-input" id="e-rev-2022" autocomplete="off" /></div>
-          <div class="field"><label>FTEs (2022)</label><input type="number" id="e-fte-2022" autocomplete="off" /></div>
-        </div>
+        <!-- Filled by fillEditYearRows() from the years this application
+             actually carries, so a 2025 application still edits its own
+             years rather than whichever three are current. -->
+        <div id="edit-year-rows"></div>
         <div class="field" style="width:50%;"><label>% employees in-state</label><input type="number" id="e-pct-instate" min="0" max="100" autocomplete="off" /></div>
       </fieldset>
 
@@ -1665,7 +1653,9 @@
   }
 
   async function loadApplications() {
-    const { data, error } = await sb.from("client_applications").select("*").order("submitted_at", { ascending: false });
+    const { data, error } = await sb.from("client_applications")
+      .select("*, application_financials(year, fte, revenue)")
+      .order("submitted_at", { ascending: false });
     if (error) { showBanner("Couldn't load applications: " + error.message, "error"); return; }
     allApplications = data;
     await loadClientsForAcceptedApps();
@@ -1822,8 +1812,13 @@
       secondary_officer_name: "Robin Example",
       secondary_officer_title: "CFO",
       secondary_officer_email: "robin@example.com",
-      fte_2022: 24, fte_2023: 28, fte_2024: 31, fte_2025: 34,
-      revenue_2022: 4200000, revenue_2023: 5100000, revenue_2024: 6400000, revenue_2025: 7300000,
+      // Carries years like a real application does, so the sample exercises
+      // the same code path. Relative to today, so it never goes stale.
+      application_financials: [1, 2, 3].map((back, i) => ({
+        year: new Date().getFullYear() - back,
+        fte: [34, 31, 28][i],
+        revenue: [7300000, 6400000, 5100000][i],
+      })),
       sales_1_to_50m: true,
       sales_primarily_external: true,
       fte_range_10_to_100: true,
@@ -2187,15 +2182,11 @@
         ${prow("Others on Email CC List", (a.cc_emails && a.cc_emails.length) ? a.cc_emails.map(escapeHtml).join(", ") : addPlaceholder("Email CC List"), false)}
         ${prow("Primary Business and NAICS Code (if known)", a.naics_code ? escapeHtml(a.naics_code) : addPlaceholder("NAICS Code"), false)}
         ${ynRow("Do you have between 10-100 FTE employees?", a.fte_range_10_to_100, true)}
-        ${prow("2025 FTE Employee Count", a.fte_2025 != null ? escapeHtml(a.fte_2025) : addPlaceholder("2025 FTE Employee Count"), false)}
-        ${prow("2024 FTE Employee Count", a.fte_2024 != null ? escapeHtml(a.fte_2024) : addPlaceholder("2024 FTE Employee Count"), false)}
-        ${prow("2023 FTE Employee Count", a.fte_2023 != null ? escapeHtml(a.fte_2023) : addPlaceholder("2023 FTE Employee Count"), false)}
-        ${prow("2022 FTE Employee Count", a.fte_2022 != null ? escapeHtml(a.fte_2022) : addPlaceholder("2022 FTE Employee Count"), false)}
+        ${appFinancials(a).map((f) => prow(`${f.year} FTE Employee Count`,
+            f.fte != null ? escapeHtml(f.fte) : addPlaceholder(`${f.year} FTE Employee Count`), false)).join("")}
         ${ynRow("Do you have between $1-50 million in annual sales?", a.sales_1_to_50m, true)}
-        ${prow("2025 Annual Gross Revenue", a.revenue_2025 != null ? fmtMoney(a.revenue_2025) : addPlaceholder("2025 Annual Gross Revenue"), false)}
-        ${prow("2024 Annual Gross Revenue", a.revenue_2024 != null ? fmtMoney(a.revenue_2024) : addPlaceholder("2024 Annual Gross Revenue"), false)}
-        ${prow("2023 Annual Gross Revenue", a.revenue_2023 != null ? fmtMoney(a.revenue_2023) : addPlaceholder("2023 Annual Gross Revenue"), false)}
-        ${prow("2022 Annual Gross Revenue", a.revenue_2022 != null ? fmtMoney(a.revenue_2022) : addPlaceholder("2022 Annual Gross Revenue"), false)}
+        ${appFinancials(a).map((f) => prow(`${f.year} Annual Gross Revenue`,
+            f.revenue != null ? fmtMoney(f.revenue) : addPlaceholder(`${f.year} Annual Gross Revenue`), false)).join("")}
         ${prow("% Employees Located In-State", a.pct_employees_in_state != null ? a.pct_employees_in_state + "%" : addPlaceholder("% Employees In-State"), false)}
         ${ynRow("Are Sales Primarily to External Markets (outside city)?", a.sales_primarily_external, true)}
         ${ynRow("Woman-Owned", a.woman_owned, false)}
@@ -2717,14 +2708,7 @@
     $("e-t-phone").value = a.tertiary_officer_phone || "";
     $("e-naics").value = a.naics_code || "";
     $("e-fte-range").checked = !!a.fte_range_10_to_100;
-    $("e-fte-2025").value = a.fte_2025 ?? "";
-    $("e-fte-2024").value = a.fte_2024 ?? "";
-    $("e-fte-2023").value = a.fte_2023 ?? "";
-    $("e-fte-2022").value = a.fte_2022 ?? "";
-    $("e-rev-2025").value = a.revenue_2025 ?? "";
-    $("e-rev-2024").value = a.revenue_2024 ?? "";
-    $("e-rev-2023").value = a.revenue_2023 ?? "";
-    $("e-rev-2022").value = a.revenue_2022 ?? "";
+    fillEditYearRows(a);
     // Show them formatted right away, same as a blurred field, rather than
     // making Greg click into and back out of each one first.
     document.querySelectorAll("#edit-app-form .money-input").forEach(formatMoneyDisplay);
@@ -2799,14 +2783,7 @@
       tertiary_officer_phone: strOrNull("e-t-phone"),
       naics_code: strOrNull("e-naics"),
       fte_range_10_to_100: $("e-fte-range").checked,
-      fte_2025: numOrNull("e-fte-2025"),
-      fte_2024: numOrNull("e-fte-2024"),
-      fte_2023: numOrNull("e-fte-2023"),
-      fte_2022: numOrNull("e-fte-2022"),
-      revenue_2025: numOrNull("e-rev-2025"),
-      revenue_2024: numOrNull("e-rev-2024"),
-      revenue_2023: numOrNull("e-rev-2023"),
-      revenue_2022: numOrNull("e-rev-2022"),
+      // The year figures save separately, below -- they are rows now.
       pct_employees_in_state: numOrNull("e-pct-instate"),
       social_facebook_url: strOrNull("e-social-facebook"),
       social_linkedin_url: strOrNull("e-social-linkedin"),
@@ -2829,11 +2806,31 @@
     btn.disabled = true;
     btn.textContent = "Saving…";
     const { error } = await egWrite(sb.from("client_applications").update(payload).eq("id", a.id));
+
+    // The years, as rows. Upserted rather than replaced: deleting first would
+    // mean a failed insert leaves the application with no figures at all.
+    let finError = null;
+    if (!error) {
+      const years = ($("edit-year-rows").dataset.years || "")
+        .split(",").map((y) => Number(y)).filter((y) => Number.isInteger(y));
+      const rows = years.map((y) => ({
+        application_id: a.id,
+        year: y,
+        fte: numOrNull(`e-fte-${y}`),
+        revenue: numOrNull(`e-rev-${y}`),
+      }));
+      if (rows.length) {
+        const { error: fe } = await sb.from("application_financials")
+          .upsert(rows, { onConflict: "application_id,year" });
+        finError = fe;
+      }
+    }
+
     btn.disabled = false;
     btn.textContent = "Save changes";
 
-    if (error) {
-      $("edit-app-error").textContent = error.message;
+    if (error || finError) {
+      $("edit-app-error").textContent = (error || finError).message;
       $("edit-app-error").style.display = "block";
       return;
     }
@@ -2959,6 +2956,55 @@
   // bar the company was actually held to.
   const thLabel = (t, rural) => (typeof t.label === "function" ? t.label(rural) : t.label);
 
+  // The years on screen are the ones this application carries. An
+  // application with none yet -- keyed in by hand before anybody filled the
+  // figures -- still needs somewhere to type them, so it falls back to the
+  // three the form would be asking for today.
+  function editYearsFor(a) {
+    const have = appFinancials(a).map((f) => Number(f.year));
+    if (have.length) return have;
+    const y = new Date().getFullYear();
+    return [y - 1, y - 2, y - 3];
+  }
+
+  function fillEditYearRows(a) {
+    const host = $("edit-year-rows");
+    if (!host) return;
+    const byYear = {};
+    appFinancials(a).forEach((f) => { byYear[Number(f.year)] = f; });
+    host.innerHTML = editYearsFor(a).map((y) => {
+      const f = byYear[y] || {};
+      return `
+        <div class="grid-2">
+          <div class="field"><label>Revenue (${y})</label><input type="text" inputmode="decimal" class="money-input" id="e-rev-${y}" autocomplete="off" value="${f.revenue != null ? escapeHtml(f.revenue) : ""}" /></div>
+          <div class="field"><label>FTEs (${y})</label><input type="number" id="e-fte-${y}" autocomplete="off" value="${f.fte != null ? escapeHtml(f.fte) : ""}" /></div>
+        </div>`;
+    }).join("");
+    host.dataset.years = editYearsFor(a).join(",");
+  }
+
+  // Chris (12/17/26) asked for the application's years to roll on their own
+  // every January. They are rows now rather than columns named for a year,
+  // so an application carries whichever years it was submitted with and this
+  // page reads them back rather than asking for 2025 by name.
+  //
+  // Newest first, which is the order the review screen shows them in and the
+  // order the thresholds want.
+  function appFinancials(a) {
+    return ((a && a.application_financials) || [])
+      .slice()
+      .sort((x, y) => Number(y.year) - Number(x.year));
+  }
+
+  // The most recent year the applicant gave figures for. Rita's headcount and
+  // revenue criteria used to read fte_2025 and revenue_2025 by name, which
+  // would have gone blank on every application submitted after 1 January --
+  // the check would have reported nothing, with nothing on screen to say why.
+  function latestFinancials(a) {
+    const rows = appFinancials(a).filter((r) => r.fte != null || r.revenue != null);
+    return rows[0] || { year: null, fte: null, revenue: null };
+  }
+
   const THRESHOLDS = [
     {
       key: "contact_info",
@@ -3002,7 +3048,9 @@
       read: (a) => {
         const rural = isRural(a);
         const bar = rural ? RURAL_FTE : STANDARD_FTE;
-        const fte = a.fte_2025 != null ? Number(a.fte_2025) : null;
+        const lf = latestFinancials(a);
+        const yr = lf.year || "the latest year";
+        const fte = lf.fte != null ? Number(lf.fte) : null;
         const said = a.fte_range_10_to_100;
 
         if (fte == null) {
@@ -3010,10 +3058,10 @@
           // regardless of the bar. A yes clears either bar. A no rules out
           // the standard bar outright, but says nothing about 6 -- a rural
           // company with 7 staff answers no and still qualifies.
-          if (said === true) return { pass: true, detail: `Applicant answered yes to 10–100 FTE — no 2025 count given` };
+          if (said === true) return { pass: true, detail: `Applicant answered yes to 10–100 FTE — no count given` };
           return rural
-            ? { pass: null,  detail: `Applicant answered no to 10–100 FTE, which does not settle the rural bar of ${RURAL_FTE} — no 2025 count given` }
-            : { pass: false, detail: `Applicant answered no to 10–100 FTE — no 2025 count given` };
+            ? { pass: null,  detail: `Applicant answered no to 10–100 FTE, which does not settle the rural bar of ${RURAL_FTE} — no count given` }
+            : { pass: false, detail: `Applicant answered no to 10–100 FTE — no count given` };
         }
 
         const qualifies = fte >= bar;
@@ -3021,14 +3069,14 @@
           // Under the rural bar the reported count is what decides; the
           // form's 10-100 question cannot contradict a threshold of 6.
           return qualifies
-            ? { pass: true,  detail: `${fte} FTE in 2025 — rural bar is ${RURAL_FTE}` }
-            : { pass: false, detail: `${fte} FTE in 2025 — below the rural bar of ${RURAL_FTE}` };
+            ? { pass: true,  detail: `${fte} FTE in ${yr} — rural bar is ${RURAL_FTE}` }
+            : { pass: false, detail: `${fte} FTE in ${yr} — below the rural bar of ${RURAL_FTE}` };
         }
-        if (said === true && qualifies)  return { pass: true,  detail: `Applicant answered yes to 10–100 FTE — ${fte} FTE in 2025` };
-        if (said !== true && !qualifies) return { pass: false, detail: `Applicant answered no to 10–100 FTE — ${fte} FTE in 2025` };
+        if (said === true && qualifies)  return { pass: true,  detail: `Applicant answered yes to 10–100 FTE — ${fte} FTE in ${yr}` };
+        if (said !== true && !qualifies) return { pass: false, detail: `Applicant answered no to 10–100 FTE — ${fte} FTE in ${yr}` };
         return { pass: null, detail: said === true
-          ? `Answers disagree: yes to 10–100 FTE, but only ${fte} FTE reported for 2025`
-          : `Answers disagree: no to 10–100 FTE, but ${fte} FTE reported for 2025` };
+          ? `Answers disagree: yes to 10–100 FTE, but only ${fte} FTE reported for ${yr}`
+          : `Answers disagree: no to 10–100 FTE, but ${fte} FTE reported for ${yr}` };
       },
     },
     {
@@ -3038,27 +3086,29 @@
       read: (a) => {
         const rural = isRural(a);
         const bar = rural ? RURAL_SALES : STANDARD_SALES;
-        const rev = a.revenue_2025 != null ? Number(a.revenue_2025) : null;
+        const lf = latestFinancials(a);
+        const yr = lf.year || "the latest year";
+        const rev = lf.revenue != null ? Number(lf.revenue) : null;
         const said = a.sales_1_to_50m;
 
         if (rev == null) {
-          if (said === true) return { pass: true, detail: "Applicant answered yes to $1–50M — no 2025 revenue given" };
+          if (said === true) return { pass: true, detail: `Applicant answered yes to $1–50M — no revenue given` };
           return rural
-            ? { pass: null,  detail: `Applicant answered no to $1–50M, which does not settle the rural bar of ${fmtMoney(RURAL_SALES)} — no 2025 revenue given` }
-            : { pass: false, detail: "Applicant answered no to $1–50M — no 2025 revenue given" };
+            ? { pass: null,  detail: `Applicant answered no to $1–50M, which does not settle the rural bar of ${fmtMoney(RURAL_SALES)} — no revenue given` }
+            : { pass: false, detail: `Applicant answered no to $1–50M — no revenue given` };
         }
 
         const qualifies = rev >= bar;
         if (rural) {
           return qualifies
-            ? { pass: true,  detail: `${fmtMoney(rev)} in 2025 — rural bar is ${fmtMoney(RURAL_SALES)}` }
-            : { pass: false, detail: `${fmtMoney(rev)} in 2025 — below the rural bar of ${fmtMoney(RURAL_SALES)}` };
+            ? { pass: true,  detail: `${fmtMoney(rev)} in ${yr} — rural bar is ${fmtMoney(RURAL_SALES)}` }
+            : { pass: false, detail: `${fmtMoney(rev)} in ${yr} — below the rural bar of ${fmtMoney(RURAL_SALES)}` };
         }
-        if (said === true && qualifies)  return { pass: true,  detail: `Applicant answered yes to $1–50M — ${fmtMoney(rev)} in 2025` };
-        if (said !== true && !qualifies) return { pass: false, detail: `Applicant answered no to $1–50M — ${fmtMoney(rev)} in 2025` };
+        if (said === true && qualifies)  return { pass: true,  detail: `Applicant answered yes to $1–50M — ${fmtMoney(rev)} in ${yr}` };
+        if (said !== true && !qualifies) return { pass: false, detail: `Applicant answered no to $1–50M — ${fmtMoney(rev)} in ${yr}` };
         return { pass: null, detail: said === true
-          ? `Answers disagree: yes to $1–50M, but ${fmtMoney(rev)} reported for 2025`
-          : `Answers disagree: no to $1–50M, but ${fmtMoney(rev)} reported for 2025` };
+          ? `Answers disagree: yes to $1–50M, but ${fmtMoney(rev)} reported for ${yr}`
+          : `Answers disagree: no to $1–50M, but ${fmtMoney(rev)} reported for ${yr}` };
       },
     },
     {
