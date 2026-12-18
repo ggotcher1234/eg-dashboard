@@ -1545,12 +1545,21 @@
 
       lines.sort((a, b) => SPECIALTY_ORDER.indexOf(a.specialty_type) - SPECIALTY_ORDER.indexOf(b.specialty_type));
 
-      // Shown whenever this client hasn't had a setup fee billed yet, even
-      // with zero hours logged this month -- a brand-new engagement with no
-      // activity yet still needs its one-time fee applied on its first
-      // invoice (Greg, 8/22/26). The dollar amount is the Program's
-      // setup_fee (rules 3 + 4), applied uniformly in recomputeSetupFeeAmounts().
-      const setupDue = setupFeeDueThisInvoice(client, setupUpfront, end);
+      // Rita (12/18/26): "We bill the $125 set up fee the first time we have
+      // a billing for the specialists. Currently it is billing with what it
+      // THINKS will be the first billing. For example: we don't have any
+      // specialists time to bill on an engagement but the system thinks we
+      // should bill the set-up fee and is putting it on the invoice."
+      //
+      // This reverses Greg's 8/22/26 instruction, which was to apply the fee
+      // on the first invoice an engagement appeared on at all. The flaw only
+      // showed once Admin/QC sunk costs were billing up front (074): those
+      // lines are generated from hours_allotted, not from anybody's logged
+      // time, so a brand-new engagement produced an invoice with an Admin
+      // line, a QC line and a set-up fee before a single specialist had
+      // touched it. The fee now waits for real work -- see
+      // setupFeeDueThisInvoice. lines must already be built.
+      const setupDue = setupFeeDueThisInvoice(client, setupUpfront, end, lines);
       if (!lines.length && !setupDue) continue; // nothing left to bill for this client
 
       const subtotal = round2(lines.reduce((s, l) => s + l.amount, 0));
@@ -1577,9 +1586,10 @@
 
   // ---------- Setup Fee ----------
   // Two timings, chosen per Program (118_program_setup_fee_timing.sql):
-  //   bill_setup_fee_upfront true  -- the long-standing behaviour. The fee
-  //     lands on the first invoice the engagement appears on, including a
-  //     brand-new engagement with no hours logged yet (Greg, 8/22/26).
+  //   bill_setup_fee_upfront true  -- the fee lands on the first invoice
+  //     that bills somebody's logged time on this engagement (Rita,
+  //     12/18/26). Until then the engagement can still appear on an invoice
+  //     for its Admin/QC sunk costs; it just carries no set-up fee.
   //   bill_setup_fee_upfront false -- GRE. Nothing until the engagement is
   //     closed; then it bills on the invoice for the month it closed in.
   // Missing flag reads as true, so a Program row fetched before the migration
@@ -1601,9 +1611,16 @@
   // go straight into the time_entries query that way), and parsing either
   // side into a Date would drag the browser's timezone into a question that
   // is about which calendar month the close falls in.
-  function setupFeeDueThisInvoice(client, upfront, monthEnd) {
+  //
+  // `lines` is this engagement's billable lines for this invoice, already
+  // built. A sunk-cost line (Admin/QC billed up front) is NOT somebody's
+  // logged time -- it is the full allotment falling due -- so it does not
+  // trigger the fee. Every other line is hours a person actually recorded,
+  // the Team Lead's included: those are a billing for the engagement's
+  // people, which is what the fee rides along with.
+  function setupFeeDueThisInvoice(client, upfront, monthEnd, lines) {
     if (client.setup_fee_billed) return false;
-    if (upfront) return true;
+    if (upfront) return (lines || []).some((l) => !l.is_sunk_cost);
     if (client.project_status !== "closed") return false;
     if (!client.closed_at) return true; // closed with no timestamp on file -- don't strand the fee
     return String(client.closed_at).slice(0, 10) <= monthEnd;
