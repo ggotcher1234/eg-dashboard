@@ -3145,8 +3145,21 @@
       if (!client) continue;
       if (statement) {
         if (mineHoursFor(a.id, mineMonth) <= 0) continue;
-      } else if (client.project_status !== "in_progress") {
-        continue;
+      } else {
+        if (client.project_status !== "in_progress") continue;
+        // Greg (12/20/26): "Chestnut Ridge showed in Nov. 14 hours allotted
+        // and 14 hours logged. that line item should go away in Dec because
+        // there are no more hours left for me to bill against it." The
+        // worksheet is what I can still bill, so a work area with nothing
+        // left on it drops off once the month it was finished in has passed.
+        //
+        // Unless I finished it THIS month: a row I just filled to its
+        // allotment has nothing left either, and vanishing the moment the
+        // number lands would take away the only way to see what I entered or
+        // to correct it down. So this month's own hours keep a row on screen
+        // whatever its balance.
+        const left = round2((Number(a.hours_allotted) || 0) - mineHoursThrough(a.id, mineMonth));
+        if (left <= 0 && mineHoursFor(a.id, mineMonth) <= 0) continue;
       }
       if (!byClient.has(client.id)) byClient.set(client.id, { client, lines: [] });
       byClient.get(client.id).lines.push(a);
@@ -3202,9 +3215,13 @@
     const groups = mineGroups();
     if (!groups.length) {
       list.innerHTML = "";
-      $("engagements-empty").textContent = mineIsCurrentMonth()
-        ? "You're not assigned to any In Progress engagements."
-        : `You didn't log any hours in ${mineMonthLabel(mineMonth)}.`;
+      // Two different nothings in the current month: nothing assigned, or
+      // everything assigned already billed out.
+      $("engagements-empty").textContent = !mineIsCurrentMonth()
+        ? `You didn't log any hours in ${mineMonthLabel(mineMonth)}.`
+        : myAssignmentRows.length
+        ? "Nothing left to bill \u2014 every work area you hold has used its hours."
+        : "You're not assigned to any In Progress engagements.";
       $("engagements-empty").classList.remove("hidden");
       renderMineTotals();
       return;
