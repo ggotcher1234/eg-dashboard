@@ -393,11 +393,6 @@
   .mine-eng { padding: 10px 14px 6px; cursor: pointer; }
   .mine-eng:hover { background: #eef2f6; }
   .mine-eng-name { font-weight: 700; font-size: 13.5px; color: var(--navy); text-decoration: underline; }
-  .mine-lead-pill {
-    display: inline-block; white-space: nowrap;
-    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px;
-    background: #e8eee3; color: var(--accent-dark); border-radius: 4px; padding: 1px 6px; margin-left: 6px;
-  }
   /* A past month can list an engagement that has since closed -- it was
      open when the hours were logged, and those hours were still billed.
      Saying so is kinder than leaving somebody to wonder why a finished
@@ -1446,6 +1441,20 @@
     team_lead: "Team Lead", market_research: "Market Research", digital_marketing: "Digital Marketing",
     gis: "GIS", watering_holes: "Watering Holes", admin: "Admin", quality_control: "Quality Control",
   };
+  // Greg (12/20/26): "Team Lead should always be at the top of a group of
+  // engagement activities not the bottom." The Mine view had been sorting
+  // its work areas alphabetically, which buried Team Lead under Digital
+  // Marketing and GIS. This is the order program_invoicing.html and
+  // invoicing_report.html already print -- Chris's collapsed roster order,
+  // Team Lead first -- so the same engagement now reads the same way on a
+  // specialist's screen and on the invoice it ends up on. Anything not
+  // listed sorts last rather than first, which is what indexOf would
+  // otherwise do with its -1.
+  const SPECIALTY_ORDER = ["team_lead", "market_research", "gis", "digital_marketing", "watering_holes", "admin", "quality_control"];
+  function specialtyRank(t) {
+    const i = SPECIALTY_ORDER.indexOf(t);
+    return i === -1 ? SPECIALTY_ORDER.length : i;
+  }
 
   // ---------- Ask AI ----------
   // Browser -> eg-dashboard-ai Supabase Edge Function -> Claude API. The
@@ -3166,7 +3175,11 @@
     }
     const byProgram = new Map();
     for (const row of byClient.values()) {
-      row.lines.sort((x, y) => (SPECIALTY_LABELS[x.specialty_type] || "").localeCompare(SPECIALTY_LABELS[y.specialty_type] || ""));
+      // Team Lead first, then the specialties in roster order, then slot
+      // number so two slots of one specialty keep their numbering.
+      row.lines.sort((x, y) =>
+        specialtyRank(x.specialty_type) - specialtyRank(y.specialty_type)
+        || (Number(x.slot_number) || 0) - (Number(y.slot_number) || 0));
       const program = (row.client.econ_dev_companies && row.client.econ_dev_companies.name) || "No Program";
       if (!byProgram.has(program)) byProgram.set(program, []);
       byProgram.get(program).push(row);
@@ -3243,10 +3256,12 @@
         // usually the line below it repeated, or two small numbers added up
         // -- three more figures per engagement competing with the ones that
         // can actually be edited. The footer still totals the whole list.
-        const leads = lines.some((a) => a.is_team_lead);
+        // The You lead badge went (Greg, 12/20/26: "i don't need the You
+        // Lead pill"). With Team Lead sorted to the top of the lines below,
+        // a Team Lead 1 row sitting first under the name says it already.
         html += `
           <div class="mine-eng" data-mine-open="${client.id}">
-            <span class="mine-eng-name">${escapeHtml(client.name)}</span>${leads ? `<span class="mine-lead-pill">You lead</span>` : ""}${
+            <span class="mine-eng-name">${escapeHtml(client.name)}</span>${
               client.project_status !== "in_progress" ? `<span class="mine-status-pill">${escapeHtml(client.project_status === "on_hold" ? "On hold" : "Closed")}</span>` : ""}
           </div>`;
         lines.forEach((a, i) => {
