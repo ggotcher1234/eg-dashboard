@@ -392,6 +392,15 @@
     font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px;
     background: #e8eee3; color: var(--accent-dark); border-radius: 4px; padding: 1px 6px; margin-left: 6px;
   }
+  /* A past month can list an engagement that has since closed -- it was
+     open when the hours were logged, and those hours were still billed.
+     Saying so is kinder than leaving somebody to wonder why a finished
+     engagement is on the screen. */
+  .mine-status-pill {
+    display: inline-block; white-space: nowrap;
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px;
+    background: #eef1f4; color: var(--muted); border-radius: 4px; padding: 1px 6px; margin-left: 6px;
+  }
   .mine-sum { font-size: 12.5px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; padding-right: 7px; }
 
   .mine-row { align-items: center; padding: 3px 14px; background: #f7f9fa; }
@@ -3086,6 +3095,22 @@
     mineEntries = error ? [] : (data || []);
   }
 
+  // Everything logged up to AND INCLUDING monthKey. Remaining is the only
+  // figure on this screen that is cumulative by nature -- allotted minus
+  // the selected month alone was simply wrong, and said 4 hours were left
+  // on a row whose 7 had all been spent across two months (Greg's Nov
+  // screenshot, 12/20/26). Logged stays the month's own figure.
+  // "YYYY-MM" <= "YYYY-MM" compares correctly as strings.
+  function mineHoursThrough(assignmentId, monthKey) {
+    let total = 0;
+    for (const e of mineEntries) {
+      if (e.assignment_id === assignmentId && String(e.entry_date).slice(0, 7) <= monthKey) {
+        total += Number(e.hours) || 0;
+      }
+    }
+    return round2(total);
+  }
+
   function mineHoursFor(assignmentId, monthKey) {
     let total = 0;
     for (const e of mineEntries) {
@@ -3096,13 +3121,33 @@
     return round2(total);
   }
 
-  // My assignments on In Progress engagements, grouped by Program, the same
-  // alphabetical order the rest of the list uses.
+  // What belongs in the list depends on which month is showing.
+  //
+  // The current month is a worksheet: every work area I hold on a live
+  // engagement, including the ones at zero, because zero is exactly what I
+  // am here to change.
+  //
+  // A closed month is a statement of what I billed (Greg, 12/20/26: "the
+  // only items that should show in previous months are engagements that
+  // were active and that i submitted logged hours for payment... 4x
+  // Diagnostics should not show in Nov because that month has closed and
+  // there were no billable hours for Nov"). So it keeps only the work areas
+  // with hours on them -- and it stops caring whether the engagement is
+  // still open, because an engagement I billed in November and closed in
+  // December still belongs on November's figures. "Was it active?" is
+  // answered by the hours themselves; nothing else can be logged against a
+  // closed or on-hold engagement.
   function mineGroups() {
+    const statement = !mineIsCurrentMonth();
     const byClient = new Map();
     for (const a of myAssignmentRows) {
       const client = allClients.find((c) => c.id === a.client_id);
-      if (!client || client.project_status !== "in_progress") continue;
+      if (!client) continue;
+      if (statement) {
+        if (mineHoursFor(a.id, mineMonth) <= 0) continue;
+      } else if (client.project_status !== "in_progress") {
+        continue;
+      }
       if (!byClient.has(client.id)) byClient.set(client.id, { client, lines: [] });
       byClient.get(client.id).lines.push(a);
     }
@@ -3157,7 +3202,9 @@
     const groups = mineGroups();
     if (!groups.length) {
       list.innerHTML = "";
-      $("engagements-empty").textContent = "You're not assigned to any In Progress engagements.";
+      $("engagements-empty").textContent = mineIsCurrentMonth()
+        ? "You're not assigned to any In Progress engagements."
+        : `You didn't log any hours in ${mineMonthLabel(mineMonth)}.`;
       $("engagements-empty").classList.remove("hidden");
       renderMineTotals();
       return;
@@ -3168,9 +3215,13 @@
     for (const [program, rows] of groups) {
       html += `<div class="eng-program-header">${escapeHtml(program)}<span class="eng-group-count">${rows.length}</span></div>`;
       for (const { client, lines } of rows) {
-        let allot = 0, spent = 0;
-        for (const a of lines) { allot += Number(a.hours_allotted) || 0; spent += mineHoursFor(a.id, mineMonth); }
-        allot = round2(allot); spent = round2(spent);
+        let allot = 0, spent = 0, through = 0;
+        for (const a of lines) {
+          allot += Number(a.hours_allotted) || 0;
+          spent += mineHoursFor(a.id, mineMonth);
+          through += mineHoursThrough(a.id, mineMonth);
+        }
+        allot = round2(allot); spent = round2(spent); through = round2(through);
         // The role names went with the column: every one of them is spelled
         // out on the work-area lines directly underneath. The Team Lead
         // badge is not -- nothing else says it -- so it moves up beside the
@@ -3178,14 +3229,17 @@
         const leads = lines.some((a) => a.is_team_lead);
         html += `
           <div class="mine-grid mine-eng" data-mine-open="${client.id}">
-            <div><span class="mine-eng-name">${escapeHtml(client.name)}</span>${leads ? `<span class="mine-lead-pill">You lead</span>` : ""}</div>
+            <div><span class="mine-eng-name">${escapeHtml(client.name)}</span>${leads ? `<span class="mine-lead-pill">You lead</span>` : ""}${
+              client.project_status !== "in_progress" ? `<span class="mine-status-pill">${escapeHtml(client.project_status === "on_hold" ? "On hold" : "Closed")}</span>` : ""}</div>
             <div class="mine-sum" data-cap="Allotted">${trimMine(allot)}</div>
             <div class="mine-sum" data-cap="Logged">${trimMine(spent)}</div>
-            <div class="mine-sum" data-cap="Remaining">${trimMine(round2(allot - spent))}</div>
+            <div class="mine-sum" data-cap="Remaining">${trimMine(round2(allot - through))}</div>
           </div>`;
         lines.forEach((a, i) => {
           const h = mineHoursFor(a.id, mineMonth);
-          const rem = round2((Number(a.hours_allotted) || 0) - h);
+          // allotted minus everything through this month, not minus this
+          // month alone -- see mineHoursThrough.
+          const rem = round2((Number(a.hours_allotted) || 0) - mineHoursThrough(a.id, mineMonth));
           const d = editable ? "" : "disabled";
           html += `
             <div class="mine-grid mine-row${i === lines.length - 1 ? " last" : ""}" data-mine-line="${a.id}">
@@ -3205,25 +3259,26 @@
   function trimMine(n) { return String(round2(Number(n) || 0)); }
 
   function renderMineTotals() {
-    let allot = 0, spent = 0, areas = 0, engs = 0;
+    let allot = 0, spent = 0, through = 0, areas = 0, engs = 0;
     for (const [, rows] of mineGroups()) {
       for (const { lines } of rows) {
         engs++;
         for (const a of lines) {
           allot += Number(a.hours_allotted) || 0;
           spent += mineHoursFor(a.id, mineMonth);
+          through += mineHoursThrough(a.id, mineMonth);
           areas++;
         }
       }
     }
-    allot = round2(allot); spent = round2(spent);
+    allot = round2(allot); spent = round2(spent); through = round2(through);
     const label = mineMonthLabel(mineMonth);
     $("mine-totals").innerHTML = `
       <div class="mt-item"><span class="mt-cap">Engagements</span><b>${engs}</b></div>
       <div class="mt-item"><span class="mt-cap">My work areas</span><b>${areas}</b></div>
       <div class="mt-item"><span class="mt-cap">Allotted to me</span><b>${trimMine(allot)}</b></div>
       <div class="mt-item"><span class="mt-cap">Logged in ${escapeHtml(label)}</span><b>${trimMine(spent)}</b></div>
-      <div class="mt-item"><span class="mt-cap">Remaining</span><b>${trimMine(round2(allot - spent))}</b></div>
+      <div class="mt-item"><span class="mt-cap">Remaining</span><b>${trimMine(round2(allot - through))}</b></div>
       <div class="mt-item pay"><span class="mt-cap">${escapeHtml(label)} at $${minePayRate}/hr</span><b>${mineMoney(spent * minePayRate)}</b></div>`;
   }
 
