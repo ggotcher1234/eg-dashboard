@@ -382,9 +382,15 @@
   .mine-locked { padding: 8px 14px; font-size: 12px; color: #6b4a08; background: #fff5e2; border-bottom: 1px solid #e9c689; }
   .mine-list-header { padding: 10px 14px 6px; }
   .mine-col { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: var(--muted); white-space: nowrap; }
-  .mine-col.num { text-align: right; }
+  /* Matches the text padding inside a figure cell, so a column label sits
+     directly over its own numbers. It used to line up with the engagement
+     subtotals; with those gone the header is the only thing above the
+     figures and had to take their padding on. */
+  .mine-col.num { text-align: right; padding-right: 7px; }
 
-  .mine-eng { align-items: center; padding: 9px 14px 7px; cursor: pointer; }
+  /* A heading for the lines beneath it rather than a row of figures, so it
+     spans the full width and carries no columns of its own. */
+  .mine-eng { padding: 10px 14px 6px; cursor: pointer; }
   .mine-eng:hover { background: #eef2f6; }
   .mine-eng-name { font-weight: 700; font-size: 13.5px; color: var(--navy); text-decoration: underline; }
   .mine-lead-pill {
@@ -401,8 +407,6 @@
     font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px;
     background: #eef1f4; color: var(--muted); border-radius: 4px; padding: 1px 6px; margin-left: 6px;
   }
-  .mine-sum { font-size: 12.5px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; padding-right: 7px; }
-
   .mine-row { align-items: center; padding: 3px 14px; background: #f7f9fa; }
   .mine-row.last { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
   .mine-area { padding-left: 16px; position: relative; }
@@ -454,10 +458,6 @@
     .eng-groupby-pills { flex-wrap: wrap; border-radius: 14px; }
     .eng-groupby-pills button { padding: 4px 10px; }
     .mine-list-header { display: none; }
-    .mine-eng { grid-template-columns: 1fr auto auto; gap: 4px 8px; padding: 10px 14px 6px; }
-    .mine-eng > *:nth-child(1) { grid-column: 1 / -1; }
-    .mine-sum { text-align: left; padding-right: 0; font-size: 11.5px; }
-    .mine-sum::before { content: attr(data-cap) " "; font-size: 10px; text-transform: uppercase; letter-spacing: 0.3px; }
     .mine-row { grid-template-columns: 1fr 1fr 1fr; gap: 5px 8px; padding: 6px 14px; }
     .mine-area { grid-column: 1 / -1; padding-left: 0; }
     .mine-area::before { display: none; }
@@ -3232,25 +3232,22 @@
     for (const [program, rows] of groups) {
       html += `<div class="eng-program-header">${escapeHtml(program)}<span class="eng-group-count">${rows.length}</span></div>`;
       for (const { client, lines } of rows) {
-        let allot = 0, spent = 0, through = 0;
-        for (const a of lines) {
-          allot += Number(a.hours_allotted) || 0;
-          spent += mineHoursFor(a.id, mineMonth);
-          through += mineHoursThrough(a.id, mineMonth);
-        }
-        allot = round2(allot); spent = round2(spent); through = round2(through);
-        // The role names went with the column: every one of them is spelled
-        // out on the work-area lines directly underneath. The Team Lead
-        // badge is not -- nothing else says it -- so it moves up beside the
+        // The role names went with their column: every one of them is
+        // spelled out on the work-area lines directly underneath. The Team
+        // Lead badge is not -- nothing else says it -- so it sits by the
         // engagement name.
+        //
+        // The per-engagement subtotals went the same way (Greg, 12/20/26:
+        // "remove the section totals... they just add clutter"). With most
+        // engagements carrying one or two work areas, the subtotal was
+        // usually the line below it repeated, or two small numbers added up
+        // -- three more figures per engagement competing with the ones that
+        // can actually be edited. The footer still totals the whole list.
         const leads = lines.some((a) => a.is_team_lead);
         html += `
-          <div class="mine-grid mine-eng" data-mine-open="${client.id}">
-            <div><span class="mine-eng-name">${escapeHtml(client.name)}</span>${leads ? `<span class="mine-lead-pill">You lead</span>` : ""}${
-              client.project_status !== "in_progress" ? `<span class="mine-status-pill">${escapeHtml(client.project_status === "on_hold" ? "On hold" : "Closed")}</span>` : ""}</div>
-            <div class="mine-sum" data-cap="Allotted">${trimMine(allot)}</div>
-            <div class="mine-sum" data-cap="Logged">${trimMine(spent)}</div>
-            <div class="mine-sum" data-cap="Remaining">${trimMine(round2(allot - through))}</div>
+          <div class="mine-eng" data-mine-open="${client.id}">
+            <span class="mine-eng-name">${escapeHtml(client.name)}</span>${leads ? `<span class="mine-lead-pill">You lead</span>` : ""}${
+              client.project_status !== "in_progress" ? `<span class="mine-status-pill">${escapeHtml(client.project_status === "on_hold" ? "On hold" : "Closed")}</span>` : ""}
           </div>`;
         lines.forEach((a, i) => {
           const h = mineHoursFor(a.id, mineMonth);
