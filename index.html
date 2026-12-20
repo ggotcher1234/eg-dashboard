@@ -390,9 +390,13 @@
 
   /* A heading for the lines beneath it rather than a row of figures, so it
      spans the full width and carries no columns of its own. */
-  .mine-eng { padding: 10px 14px 6px; cursor: pointer; }
+  .mine-eng { padding: 10px 14px 6px; }
   .mine-eng:hover { background: #eef2f6; }
-  .mine-eng-name { font-weight: 700; font-size: 13.5px; color: var(--navy); text-decoration: underline; }
+  /* Only the name navigates now, so only the name takes the pointer. The
+     rest of the heading is inert, which is what keeps a click meant for a
+     figure from opening an engagement. */
+  .mine-eng-name { font-weight: 700; font-size: 13.5px; color: var(--navy); text-decoration: underline; cursor: pointer; }
+  .mine-eng-name:focus-visible { outline: 2px solid var(--navy-light); outline-offset: 2px; border-radius: 3px; }
   /* A past month can list an engagement that has since closed -- it was
      open when the hours were logged, and those hours were still billed.
      Saying so is kinder than leaving somebody to wonder why a finished
@@ -3260,8 +3264,8 @@
         // Lead pill"). With Team Lead sorted to the top of the lines below,
         // a Team Lead 1 row sitting first under the name says it already.
         html += `
-          <div class="mine-eng" data-mine-open="${client.id}">
-            <span class="mine-eng-name">${escapeHtml(client.name)}</span>${
+          <div class="mine-eng">
+            <span class="mine-eng-name" data-mine-open="${client.id}" role="link" tabindex="0">${escapeHtml(client.name)}</span>${
               client.project_status !== "in_progress" ? `<span class="mine-status-pill">${escapeHtml(client.project_status === "on_hold" ? "On hold" : "Closed")}</span>` : ""}
           </div>`;
         lines.forEach((a, i) => {
@@ -3311,20 +3315,61 @@
       <div class="mt-item pay"><span class="mt-cap">${escapeHtml(label)} at $${minePayRate}/hr</span><b>${mineMoney(spent * minePayRate)}</b></div>`;
   }
 
+  // Greg (12/20/26): "i entered 24 hours logged in december for High Falls
+  // Print and when i hit enter it went to another engagement in the ccc. it
+  // should have stayed on the mine page."
+  //
+  // The engagement heading used to be clickable edge to edge, sitting
+  // directly above a row of editable fields, and a save rebuilt the whole
+  // list underneath the pointer. Between those two, a click meant for a
+  // number could land on a heading that had just moved there and navigate
+  // away. Now only the name itself navigates -- it is underlined and navy
+  // and already reads as a link -- so the rest of the heading is inert, and
+  // saves no longer rebuild the list at all (see refreshMineFigures).
   function wireMineRows(container) {
-    container.querySelectorAll("[data-mine-open]").forEach((row) => {
-      row.addEventListener("click", () => {
-        window.location.href = `client_control_center.html?client=${row.dataset.mineOpen}`;
+    container.querySelectorAll(".mine-eng-name[data-mine-open]").forEach((name) => {
+      const go = () => { window.location.href = `client_control_center.html?client=${name.dataset.mineOpen}`; };
+      name.addEventListener("click", go);
+      // It behaves like a link, so it answers to the keyboard like one.
+      name.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
       });
     });
     container.querySelectorAll("[data-mine-line]").forEach((row) => {
-      // The line rows sit inside the list but are not a way into the
-      // engagement -- clicking a number must not navigate away mid-edit.
-      row.addEventListener("click", (e) => e.stopPropagation());
       row.querySelectorAll("input[data-mine-f]").forEach((input) => {
         input.addEventListener("change", () => saveMineField(row, input));
+        // Enter commits the figure and stops there. Without this the
+        // keypress carries on to whatever the browser decides is next.
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); input.blur(); }
+        });
       });
     });
+  }
+
+  // Update the figures already on screen instead of rebuilding the list.
+  // A rebuild threw away the field being typed in, moved every row under
+  // the pointer, and was never necessary: no current-month save can make a
+  // row qualify or stop qualifying, because a row with hours logged this
+  // month stays whatever its balance.
+  function refreshMineFigures() {
+    document.querySelectorAll("[data-mine-line]").forEach((row) => {
+      const a = myAssignmentRows.find((x) => x.id === row.dataset.mineLine);
+      if (!a) return;
+      const allotted = Number(a.hours_allotted) || 0;
+      const allotIn = row.querySelector('[data-mine-f="allot"]');
+      const spentIn = row.querySelector('[data-mine-f="spent"]');
+      // Never overwrite the box somebody is still typing in.
+      if (allotIn && document.activeElement !== allotIn) allotIn.value = trimMine(allotted);
+      if (spentIn && document.activeElement !== spentIn) spentIn.value = trimMine(mineHoursFor(a.id, mineMonth));
+      const rem = round2(allotted - mineHoursThrough(a.id, mineMonth));
+      const cell = row.querySelector(".mine-remain");
+      if (cell) {
+        cell.textContent = trimMine(rem);
+        cell.classList.toggle("over", rem < 0);
+      }
+    });
+    renderMineTotals();
   }
 
   function mineNote(row, text, bad) {
@@ -3340,7 +3385,15 @@
     const assignment = myAssignmentRows.find((a) => a.id === assignmentId);
     if (!assignment) return;
     const value = Number(input.value);
-    if (!isFinite(value) || value < 0) { mineNote(row, "That is not a number of hours.", true); renderEngagementsList(); return; }
+    // Read before anything else: every failure path below puts this back in
+    // the box, so the screen never states a figure the database refused.
+    const was = input.defaultValue;
+    if (!isFinite(value) || value < 0) {
+      mineNote(row, "That is not a number of hours.", true);
+      input.value = was;
+      refreshMineFigures();
+      return;
+    }
 
     input.disabled = true;
     if (input.dataset.mineF === "allot") {
@@ -3351,20 +3404,22 @@
       const { data, error } = await sb.from("client_assignments")
         .update({ hours_allotted: value }).eq("id", assignmentId).select("id");
       input.disabled = false;
-      if (error) { mineNote(row, "Couldn't save: " + error.message, true); renderEngagementsList(); return; }
-      if (!data || !data.length) { mineNote(row, "That change wasn't allowed.", true); renderEngagementsList(); return; }
+      // A refused write puts the old figure back in the box rather than
+      // leaving the screen stating something the database does not hold.
+      if (error) { mineNote(row, "Couldn't save: " + error.message, true); input.value = was; refreshMineFigures(); return; }
+      if (!data || !data.length) { mineNote(row, "That change wasn't allowed.", true); input.value = was; refreshMineFigures(); return; }
       assignment.hours_allotted = value;
     } else {
       // The Control Center's own write path, reused rather than copied.
       const { error } = await sb.rpc("set_own_month_hours", { p_assignment_id: assignmentId, p_hours: value });
       input.disabled = false;
-      if (error) { mineNote(row, error.message, true); renderEngagementsList(); return; }
+      if (error) { mineNote(row, error.message, true); input.value = was; refreshMineFigures(); return; }
       await loadMineEntries();
     }
+    input.defaultValue = String(value);
     const client = allClients.find((c) => c.id === assignment.client_id);
-    renderEngagementsList();
-    const again = document.querySelector(`[data-mine-line="${assignmentId}"]`);
-    if (again) mineNote(again, "Saved \u2014 also on " + ((client && client.name) || "the engagement") + "'s hours page");
+    refreshMineFigures();
+    mineNote(row, "Saved \u2014 also on " + ((client && client.name) || "the engagement") + "'s hours page");
   }
 
   $("eng-mine-pill").addEventListener("click", () => {
