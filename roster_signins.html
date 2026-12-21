@@ -76,6 +76,7 @@
   <header>
     <div>
       <h1>Who has signed in to EGDB</h1>
+      <div class="sub">Everyone with a login &mdash; the EG roster and each Program&rsquo;s administrator.</div>
       <div class="sub" id="sub">Loading&hellip;</div>
     </div>
     <button id="refresh" type="button">Refresh</button>
@@ -84,7 +85,7 @@
   <div class="note" id="note"></div>
 
   <div class="stats" id="stats" hidden>
-    <div class="stat"><div class="n" id="s-total">&mdash;</div><div class="l">On the Roster</div></div>
+    <div class="stat"><div class="n" id="s-total">&mdash;</div><div class="l">With a login</div></div>
     <div class="stat"><div class="n" id="s-in">&mdash;</div><div class="l">Have signed in</div></div>
     <div class="stat"><div class="n" id="s-never">&mdash;</div><div class="l">Never signed in</div></div>
     <div class="stat"><div class="n" id="s-week">&mdash;</div><div class="l">In the last 7 days</div></div>
@@ -93,7 +94,7 @@
   <div class="tablewrap">
     <table>
       <thead><tr>
-        <th>Roster member</th><th>Role</th><th>Status</th><th>Last sign-in</th>
+        <th>Name</th><th>Role</th><th>Status</th><th>Last sign-in</th>
       </tr></thead>
       <tbody id="rows"><tr><td class="empty" colspan="4">Loading&hellip;</td></tr></tbody>
     </table>
@@ -111,7 +112,17 @@
   const RPC_URL = `${SUPABASE_URL}/rest/v1/rpc/get_roster_signins_public`;
 
   const $ = (id) => document.getElementById(id);
-  const ROLE_LABELS = { super_admin: "Admin", team_lead: "Team Lead", consultant: "Specialist" };
+  // program_admin was missing, so a Program Administrator would have shown
+  // as the raw "program_admin" -- the only thing standing between this page
+  // and answering Greg's question about PAs (12/21/26). The function behind
+  // it never filtered on role, so they were always going to appear here the
+  // moment a login existed; they just had no name for what they are.
+  const ROLE_LABELS = {
+    super_admin: "Admin",
+    team_lead: "Team Lead",
+    consultant: "Specialist",
+    program_admin: "Program Administrator",
+  };
 
   function showNote(text) { const n = $("note"); n.textContent = text; n.classList.add("show"); }
   function hideNote() { $("note").classList.remove("show"); }
@@ -143,7 +154,7 @@
   }
 
   function render(rows) {
-    if (!rows.length) { message("No roster members found."); return; }
+    if (!rows.length) { message("Nobody found."); return; }
     const now = Date.now();
     const body = $("rows");
     body.textContent = "";
@@ -156,7 +167,11 @@
       if (!last) tr.className = "never";
 
       tr.appendChild(cell(r.full_name || "—"));
-      tr.appendChild(cell(ROLE_LABELS[r.role] || r.role || "—"));
+      // A roster member's row is complete with a name and a role -- they
+      // work across engagements. A Program Administrator's is not: the
+      // question being asked is whether GRE's administrator has got in, so
+      // the Program goes under the role (215).
+      tr.appendChild(cell(ROLE_LABELS[r.role] || r.role || "\u2014", r.program || ""));
 
       const tdState = document.createElement("td");
       const pill = document.createElement("span");
