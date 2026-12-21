@@ -396,6 +396,47 @@ Deno.serve(async (req: Request) => {
             // offers only the people who ticked that work area, so an
             // unticked profile is invisible to every Team Lead staffing an
             // engagement.
+            // ---------------------------------------------------------
+            // The notes that used to sit inside this template as HTML
+            // comments now live here. They shipped in every message: 1,977
+            // of the Program Administrator letter's 4,688 characters were
+            // internal commentary, and anyone viewing the source of their
+            // welcome email -- a Program Administrator at a partner
+            // organisation -- could read Chris quoted and a named
+            // specialist's password trouble. Caught 12/21/26 by rendering
+            // the template rather than reading it.
+            //
+            // ON THE EXPIRY BOX. Chris: "We can delete the time limit for
+            // changing passwords." The limit is not ours to delete -- it is
+            // the project's Email OTP Expiration in Supabase Auth, which has
+            // a 24-hour ceiling and cannot be switched off. The sentence
+            // naming a number went away in October, and then Brian (via
+            // Greg, 10/28/26) opened his welcome note a day later: "I can't
+            // create an account, as it says the password reset link has
+            // expired." Saying nothing did not remove the limit, it just
+            // meant nobody saw it coming. So step 1 says the link is
+            // single-use and perishable without naming a number, and the
+            // recovery is a box on the page the dead link lands on.
+            //
+            // ON THE TWO FAQ LINKS in the roster letter. Greg (11/6/26):
+            // "for now let's add them both as links in their welcome email
+            // when they sign up for the Dashboard roster." Both, not the one
+            // matching their role: the roster holds people who do both jobs,
+            // and a specialist reading how a Team Lead works the engagement
+            // does no harm.
+            //
+            // ON THE SIGNATURE. Greg (12/21/26), Program Administrator
+            // letter only. It goes to somebody outside NCEG and its whole
+            // purpose is "click this link and set a password" -- the exact
+            // shape people are taught to distrust, arriving from a noreply
+            // address on a domain their organisation has never had mail
+            // from. A named person at the bottom does more about that than
+            // anything else in the message. Chris because he is the
+            // relationship with the Programs. Not on the roster letter:
+            // different audience, internal. Reply-to deliberately stays
+            // egdashboard@ rather than Chris -- a shared box gets answered,
+            // an individual inbox is a single point of failure.
+            // ---------------------------------------------------------
             html: `
               <p>Hi ${escapeHtml(firstName)},</p>
               ${isProgramAdmin ? `
@@ -422,31 +463,11 @@ Deno.serve(async (req: Request) => {
                 <li>Sign in with this email address: <strong>${escapeHtml(String(target.email))}</strong></li>
                 <li>Click the <a href="${escapeHtml(siteUrl)}/team_directory.html"><strong>ROSTER</strong></a> tab and fill in your profile.</li>
                 <li>Also check your specialization(s). Team leaders use this when picking their teams.</li>
-                <!-- Greg (11/6/26): "for now let's add them both as links in
-                     their welcome email when they sign up for the Dashboard
-                     roster." Both, not the one matching their role: the
-                     roster holds people who do both jobs, and a specialist
-                     reading how a Team Lead works the engagement does no
-                     harm. Step 6 rather than a line under the list, so it
-                     keeps the shape Chris asked for. -->
                 <li>Two short FAQs, worth a skim before your first engagement:
                     <a href="${escapeHtml(siteUrl)}/faq_specialists.html"><strong>Specialists</strong></a>
                     &nbsp;&middot;&nbsp;
                     <a href="${escapeHtml(siteUrl)}/faq_team_leads.html"><strong>Team Leads</strong></a></li>
               </ol>`}
-              <!-- Chris: "We can delete the time limit for changing
-                   passwords." The limit is not ours to delete -- it is the
-                   project's Email OTP Expiration in Supabase Auth, which
-                   has a 24-hour ceiling and cannot be switched off. The
-                   sentence naming a number went away in October, and then
-                   Brian (via Greg, 10/28/26) opened his welcome note a day
-                   later: "I can't create an account, as it says the
-                   password reset link has expired." Saying nothing did not
-                   remove the limit, it just meant nobody saw it coming.
-                   So step 1 now says the link is single-use and perishable
-                   without naming a number, and the recovery is a box on
-                   the page the dead link lands on -- this paragraph is the
-                   belt to that braces, and it is no longer fine print. -->
               <div style="border:1px solid #d9e0e6; border-left:4px solid #5c7248; border-radius:6px;
                           padding:14px 16px; margin:20px 0; background:#fbfcfa;">
                 <p style="margin:0 0 8px; font-weight:700; color:#14304d;">If that link says it has expired</p>
@@ -461,6 +482,11 @@ Deno.serve(async (req: Request) => {
                    takes you to the same place. Nothing is lost, and you can do this as many times as you need.</p>
               </div>
               <p>Glad to have you with us.</p>
+              ${isProgramAdmin ? `
+              <p style="margin-top:18px;">
+                Chris Gibbons<br />
+                <span style="color:#6b7280;">Founder, National Center for Economic Gardening</span>
+              </p>` : ``}
             `,
           }),
         });
