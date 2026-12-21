@@ -635,6 +635,22 @@
   a.brand-tagline { text-decoration: none; }
   a.brand-tagline:hover, a.brand-tagline:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
   a.brand-badge:hover { box-shadow: 0 0 0 2px rgba(255,255,255,0.35); }
+  /* ---------- Dashboard password (216) ---------- */
+  .dash-pw { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .dash-pw-state { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; font-size: 12.5px; }
+  .dash-pw-pill {
+    font-size: 10px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase;
+    border-radius: 4px; padding: 2px 7px; white-space: nowrap;
+  }
+  .dash-pw-pill.open { background: #eef1f4; color: var(--muted); }
+  .dash-pw-pill.locked { background: #e8eee3; color: var(--accent-dark); }
+  .dash-pw-note { color: var(--muted); flex: 1 1 220px; min-width: 0; }
+  .dash-pw-form { display: none; gap: 8px; margin-top: 9px; align-items: center; flex-wrap: wrap; }
+  .dash-pw-form.open { display: flex; }
+  .dash-pw-form input {
+    flex: 1 1 190px; font: inherit; font-size: 12.5px; padding: 6px 8px;
+    border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text);
+  }
   .share-link-row { margin-top: 12px; }
   .share-link-row label { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.3px; color: var(--muted); margin-bottom: 4px; }
   .share-link-bar { display: flex; gap: 8px; align-items: center; }
@@ -1196,6 +1212,25 @@
           <div class="share-link-bar">
             <input type="text" id="share-link-input" readonly />
             <button type="button" class="btn-secondary btn-sm" id="share-link-copy-btn">Copy</button>
+          </div>
+
+          <!-- GRE, via Katie (12/21/26): their clients share defence contracts
+               and trade secrets under NDA, so an address a competitor could
+               guess is a problem by itself. Sits directly under the link
+               because the password and the link travel together -- you copy
+               one, you send the other. -->
+          <div class="dash-pw" id="dash-pw" hidden>
+            <div class="dash-pw-state">
+              <span class="dash-pw-pill open" id="dash-pw-pill">Open</span>
+              <span class="dash-pw-note" id="dash-pw-note">Anyone with the link can open this dashboard.</span>
+              <button type="button" class="btn-secondary btn-sm" id="dash-pw-toggle">Add a password</button>
+              <button type="button" class="btn-secondary btn-sm" id="dash-pw-remove" hidden>Remove</button>
+            </div>
+            <div class="dash-pw-form" id="dash-pw-form">
+              <input type="text" id="dash-pw-input" placeholder="At least 8 characters" autocomplete="off" />
+              <button type="button" class="btn-primary btn-sm" id="dash-pw-save">Save</button>
+              <button type="button" class="btn-secondary btn-sm" id="dash-pw-cancel">Cancel</button>
+            </div>
           </div>
         </div>
       </div>
@@ -2039,6 +2074,91 @@
     const previewUrl = new URL(`client_public.html?slug=${encodeURIComponent(client.slug)}&preview=1`, PUBLIC_SITE_BASE).href;
     $("wiz-preview-btn").href = previewUrl;
     $("wiz-preview-btn").classList.remove("disabled-link");
+    loadDashPasswordState(client);
+  }
+
+  // ---------- Dashboard password (216) ----------
+  //
+  // This only turns the lock on and off. The lock itself is
+  // get_client_public_view, which refuses to return a row without the
+  // password -- it has to be there, because client_public.html ships the
+  // anon key in its source and anything decided in a page can be skipped by
+  // calling the database directly.
+  //
+  // The password is never read back, here or anywhere: only a bcrypt hash is
+  // stored, so nobody can look up what a client's password is, including us.
+  // Forgotten means set a new one and send it again, which is the same
+  // bargain every other password makes and is worth saying out loud on this
+  // screen rather than leaving somebody to discover it.
+  function renderDashPassword(client) {
+    const wrap = $("dash-pw");
+    if (!wrap) return;
+    // Admins and this engagement's Team Lead -- the same pair the database
+    // enforces in set_client_dashboard_password, checked there too so this
+    // is convenience rather than the control.
+    const mayChange = isSuperAdmin || canEditThisEngagement();
+    wrap.hidden = !client || !client.slug || !mayChange;
+    if (wrap.hidden) return;
+
+    const on = !!(client && client.dashboard_protected);
+    $("dash-pw-pill").textContent = on ? "Password" : "Open";
+    $("dash-pw-pill").className = "dash-pw-pill " + (on ? "locked" : "open");
+    $("dash-pw-note").textContent = on
+      ? "The client needs this password to open the dashboard. Signed-in EG staff and this Program's administrator do not."
+      : "Anyone with the link can open this dashboard.";
+    $("dash-pw-toggle").textContent = on ? "Change password" : "Add a password";
+    $("dash-pw-remove").hidden = !on;
+    $("dash-pw-form").classList.remove("open");
+  }
+
+  // Whether this account may change it. Mirrors the database check rather
+  // than inventing a second rule.
+  function canEditThisEngagement() {
+    return isSuperAdmin;
+  }
+
+  async function loadDashPasswordState(client) {
+    if (!client || !client.id) return;
+    const { data } = await sb.from("client_share_links")
+      .select("password_hash").eq("client_id", client.id).maybeSingle();
+    // Only ever "is there one", never the value -- and RLS keeps the hash
+    // away from anyone who should not have it in the first place.
+    client.dashboard_protected = !!(data && data.password_hash);
+    renderDashPassword(client);
+  }
+
+  async function saveDashPassword(password) {
+    const btn = $("dash-pw-save");
+    btn.disabled = true;
+    const { data, error } = await sb.rpc("set_client_dashboard_password", {
+      p_client_id: currentClient.id,
+      p_password: password,
+    });
+    btn.disabled = false;
+    if (error) { showBanner(error.message, "error"); return; }
+    currentClient.dashboard_protected = !!(data && data.protected);
+    renderDashPassword(currentClient);
+    showBanner(password === null
+      ? "Password removed \u2014 anyone with the link can open this dashboard again."
+      : "Password set. Send it to the client with the dashboard link \u2014 it cannot be looked up later.", "success");
+  }
+
+  if ($("dash-pw-toggle")) {
+    $("dash-pw-toggle").addEventListener("click", () => {
+      $("dash-pw-form").classList.add("open");
+      $("dash-pw-input").value = "";
+      $("dash-pw-input").focus();
+    });
+    $("dash-pw-cancel").addEventListener("click", () => $("dash-pw-form").classList.remove("open"));
+    $("dash-pw-save").addEventListener("click", () => {
+      const v = ($("dash-pw-input").value || "").trim();
+      if (v.length < 8) { showBanner("Use at least 8 characters.", "error"); return; }
+      saveDashPassword(v);
+    });
+    $("dash-pw-remove").addEventListener("click", () => {
+      if (!confirm("Remove the password? Anyone with the link will be able to open this dashboard.")) return;
+      saveDashPassword(null);
+    });
   }
 
   $("share-link-copy-btn").addEventListener("click", async () => {
