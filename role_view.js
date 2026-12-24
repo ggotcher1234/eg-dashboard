@@ -1,6 +1,7 @@
 /* role_view.js -- the app's shared header script. Mostly "View as"; also the
- * two FAQ links in the account menu (Greg, 11/6/26), which are here for the
- * same reason everything else is: fourteen pages, one copy.
+ * account-menu items -- the Profile and FAQ links (Greg, 11/6/26) and Email
+ * Team Leads (Greg, 24/12/26) -- which are here for the same reason
+ * everything else is: eighteen pages, one copy.
  *
  * "View as" -- Greg (10/6/26):
  *   "i don't want to have 3 logins but since i have to test for Admin, TL and
@@ -176,6 +177,105 @@
     else dd.appendChild(box);
   }
 
+  // ---------- Email Team Leads ----------
+  // Greg (24/12/26): "i'd like to create a non-obtrusive way for EG TLs to
+  // each be able to send an email to all the other team leads with a copy to
+  // Admins. not sure where it should go but just a button or link like TL
+  // Email or something."
+  //
+  // It opens a draft in the sender's own mail client; it does not send
+  // anything. Every message the app sends itself leaves from
+  // send.economicgardening.org through Resend -- a young sending subdomain
+  // with no reputation yet, which is why Katie's Program Administrator
+  // invitation landed in Greg's junk folder on 21/12. A letter between
+  // fifteen colleagues has no reason to take that risk: from Outlook it
+  // carries the sender's own reputation, lands in their Sent items, and the
+  // replies come back to them rather than to a no-reply address.
+  //
+  // The roster is read on the click, not at page load. Fifteen Team Leads is
+  // a list that changes, and a query on every page load for a link most
+  // people use monthly is the wrong trade. The read costs about 200ms, which
+  // nobody notices between clicking and Outlook opening.
+  //
+  // In the account menu because it is the one place that is on every page
+  // without being on any page: Greg asked for non-obtrusive, and the menu
+  // adds nothing to a layout. Shown to Team Leads and Admins -- Chris and
+  // Rita reaching all fifteen at once is likelier than any single TL doing
+  // it -- and, because it keys on the EFFECTIVE role, it disappears while
+  // you are viewing as a Specialist, like everything else here.
+  var MAIL_LABEL = "Email Team Leads";
+  // The prefix is what makes this a channel rather than ad-hoc mail: it
+  // gives all fifteen one string to filter and thread on. The sender types
+  // the rest of the subject after it.
+  var MAIL_SUBJECT = "[EG Team Leads] ";
+
+  // Active Team Leads for the "to", active Admins for the "cc", never
+  // yourself in either. House accounts are addresses nobody reads, and a
+  // roster row without an email cannot be written to at all.
+  async function mailRecipients(sb, selfId) {
+    var r = await sb.from("users")
+      .select("id, email, role, is_house_account")
+      .is("archived_at", null)
+      .in("role", ["team_lead", "super_admin"]);
+    if (r.error) throw r.error;
+    var to = [], cc = [];
+    (r.data || []).forEach(function (u) {
+      if (!u.email || u.is_house_account || u.id === selfId) return;
+      (u.role === "team_lead" ? to : cc).push(String(u.email).trim());
+    });
+    return { to: to, cc: cc };
+  }
+
+  // RFC 6068 wants bare addr-specs in a mailto:, comma separated -- the same
+  // shape bareAddressList() produces for the client-letter composers. No
+  // body: the sender writes their own, so there is nothing to put on the
+  // clipboard and none of the Outlook body mangling those composers work
+  // around.
+  function openMailDraft(to, cc) {
+    var params = ["subject=" + encodeURIComponent(MAIL_SUBJECT)];
+    if (cc.length) params.push("cc=" + encodeURIComponent(cc.join(",")));
+    var a = document.createElement("a");
+    a.href = "mailto:" + to.join(",") + "?" + params.join("&");
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function mailLink(sb, profile) {
+    var role = profile && profile.role;
+    if (role !== "team_lead" && role !== "super_admin") return;
+    // helpLinks() is idempotent and builds the .pd-help box this sits in.
+    // Calling it here covers the case where mount() beats DOM ready.
+    helpLinks();
+    var box = document.querySelector("#profile-dropdown .pd-help");
+    if (!box || box.querySelector(".pd-tlmail")) return;
+    var a = document.createElement("a");
+    a.className = "pd-tlmail";
+    a.href = "#";
+    a.textContent = MAIL_LABEL;
+    a.addEventListener("click", async function (e) {
+      e.preventDefault();
+      if (a.dataset.busy) return;
+      a.dataset.busy = "1";
+      a.textContent = "Opening\u2026";
+      try {
+        var r = await mailRecipients(sb, profile.id);
+        if (!r.to.length) {
+          alert("There are no other Team Leads with an email address on the Roster.");
+        } else {
+          openMailDraft(r.to, r.cc);
+        }
+      } catch (err) {
+        alert("Couldn't open the message: " + ((err && err.message) || err));
+      } finally {
+        delete a.dataset.busy;
+        a.textContent = MAIL_LABEL;
+      }
+    });
+    box.appendChild(a);
+  }
+
   function menu(current, realRole, onPick) {
     var dd = document.getElementById("profile-dropdown");
     if (!dd || dd.querySelector(".pd-viewas")) return;
@@ -211,6 +311,10 @@
       if (res && !res.error && res.data) effective = res.data;
     } catch (e) { /* fall back to the real role; never block the page */ }
     profile.role = effective;
+
+    // Before the early return below: Team Leads get this too, and they are
+    // exactly who it is for.
+    try { mailLink(sb, profile); } catch (e) { /* never block the page */ }
 
     // Only someone who actually holds Admin has anything to switch away from.
     if (realRole !== "super_admin") return profile;
