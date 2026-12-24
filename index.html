@@ -378,6 +378,13 @@
     padding: 4px 12px; font-size: 12.5px; color: var(--muted); font-family: inherit; white-space: nowrap;
   }
   .mine-months button.active { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+  /* Sits with the month pills rather than off at the right edge: it is
+     about the month you have selected, not about the page. Muted all month,
+     amber in the last three days -- the only point at which it is news. */
+  .mine-countdown { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .mine-countdown b { color: var(--text); font-weight: 600; }
+  .mine-countdown.soon { color: #6b4a08; }
+  .mine-countdown.soon b { color: var(--amber); }
   .mine-hint { margin-left: auto; font-size: 11.5px; color: var(--muted); }
   .mine-locked { padding: 8px 14px; font-size: 12px; color: #6b4a08; background: #fff5e2; border-bottom: 1px solid #e9c689; }
   .mine-list-header { padding: 10px 14px 6px; }
@@ -1196,6 +1203,7 @@
         <div class="mine-bar hidden" id="mine-bar">
           <span class="mine-bar-label">Hours for</span>
           <div class="mine-months" id="mine-months"></div>
+          <span class="mine-countdown hidden" id="mine-countdown"></span>
           <span class="mine-hint">A month shows the hours you logged in it &mdash; what the invoice pays on.</span>
         </div>
         <div class="mine-locked hidden" id="mine-locked"></div>
@@ -3065,6 +3073,24 @@
   function etMonthKey() {
     return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }).slice(0, 7);
   }
+  // Days left in the Eastern month, TODAY INCLUDED -- so the last day of the
+  // month reads "Last day" rather than "0 days left", which would be both
+  // alarming and wrong: you can still log on the 31st.
+  //
+  // This is a real deadline, not a nudge. set_own_month_hours() takes no
+  // month: it writes to (current_timestamp at time zone 'America/New_York'),
+  // full stop. Once Eastern time rolls into the next month there is no way
+  // for a Specialist or Team Lead to log the old one from anywhere in the
+  // app -- the correction has to go through an Admin on the engagement's own
+  // hours page. Hence Eastern here too; a browser in Phoenix on the 31st at
+  // 9pm is already into the 1st as far as the database is concerned.
+  function mineDaysLeft() {
+    const [y, m, d] = new Date()
+      .toLocaleDateString("en-CA", { timeZone: "America/New_York" })
+      .split("-").map(Number);
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();   // day 0 of next month
+    return lastDay - d + 1;
+  }
   function mineMonthList() {
     const out = [];
     const [y, m] = etMonthKey().split("-").map(Number);
@@ -3212,11 +3238,29 @@
     $("mine-months").querySelectorAll("[data-mine-month]").forEach((b) => {
       b.addEventListener("click", () => { mineMonth = b.dataset.mineMonth; renderEngagementsList(); });
     });
+    renderMineCountdown();
     $("mine-col-spent").textContent = "Logged in " + mineMonthLabel(mineMonth);
     if (!mineIsCurrentMonth()) {
       $("mine-locked").innerHTML = `<b>${escapeHtml(mineMonthLabel(mineMonth))} is closed</b> and has been invoiced, so it is read-only here. `
         + `A correction to a past month is made on the engagement's own hours page, where the billing history is.`;
     }
+  }
+
+  // Greg (24/12/26): "let's add a countdown (# of days until end of month)
+  // on the Mine (testing) page."
+  //
+  // Only on the current month. A countdown beside November's figures would
+  // be counting down to a deadline that passed, and the amber "is closed"
+  // bar directly underneath already says what November's story is.
+  function renderMineCountdown() {
+    const el = $("mine-countdown");
+    if (!el) return;
+    el.classList.toggle("hidden", !mineIsCurrentMonth());
+    if (!mineIsCurrentMonth()) return;
+    const n = mineDaysLeft();
+    el.classList.toggle("soon", n <= 3);
+    el.innerHTML = (n === 1 ? "<b>Last day</b>" : `<b>${n} days left</b>`)
+      + " to log " + escapeHtml(mineMonthLabel(etMonthKey())) + " hours";
   }
 
   function renderMineList() {
