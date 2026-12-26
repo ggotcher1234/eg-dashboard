@@ -473,6 +473,8 @@
   .accept-box .desc { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
   .slug-preview { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
   .slug-preview strong { color: var(--navy); font-family: "SF Mono", Menlo, monospace; }
+  .slug-code { color: var(--muted); font-family: "SF Mono", Menlo, monospace; }
+  .slug-note { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
   .field-error { color: var(--danger); font-size: 12px; margin-top: 6px; display: none; }
 
   /* Approval gate. Greg first asked for it "on the bottom of the form where
@@ -2241,7 +2243,7 @@
         <div class="review-grid">
           ${item("Lifecycle status", client ? `<span class="badge badge-${client.status}">${client.status}</span>` : "", !client)}
           ${item("Team Lead", teamLead ? escapeHtml(teamLead.full_name) : "Unassigned", false)}
-          ${item("Client address", client ? `${escapeHtml(client.slug)}.egdashboardbuilder.com` : "", !client)}
+          ${item("Client address", client ? `dashboard.economicgardening.org/c/${escapeHtml(client.slug)}` : "", !client)}
         </div>
 
         <div class="review-section-title">Assignments &amp; Hours</div>
@@ -2387,7 +2389,8 @@
           <div class="field">
             <label>Client web address <span class="required-star">*</span> <span class="hint">(memorable, lowercase — Section 8.1)</span></label>
             <input type="text" id="accept-slug" value="${escapeHtml(suggestedSlug)}" />
-            <div class="slug-preview">Clients will reach their page at <strong id="slug-preview-text">${escapeHtml(suggestedSlug)}</strong>.egdashboardbuilder.com</div>
+            <div class="slug-preview">Clients will reach their page at dashboard.economicgardening.org/c/<strong id="slug-preview-text">${escapeHtml(suggestedSlug)}</strong><span class="slug-code">-xxxxx</span></div>
+            <div class="slug-note">The five-character code is added when the engagement is created, so the address can&rsquo;t be worked out from the company&rsquo;s name.</div>
             <div class="field-error" id="slug-error">That address is already taken — try another.</div>
           </div>
           <div class="form-actions">
@@ -3433,7 +3436,12 @@
 
     btn.disabled = false;
     btn.textContent = "Accept and Create Engagement";
-    showBanner(`Client created at ${slug}.egdashboardbuilder.com.`, "success");
+    let finalSlug = slug;
+    try {
+      const { data: made } = await sb.from("clients").select("slug").eq("id", clientId).maybeSingle();
+      if (made && made.slug) finalSlug = made.slug;
+    } catch (e) { /* cosmetic only -- never hold up the redirect for it */ }
+    showBanner(`Client created at dashboard.economicgardening.org/c/${finalSlug}`, "success");
     location.href = "index.html";
   }
 
