@@ -71,6 +71,31 @@
   .btn-close:disabled { background: #d7dde2; color: #96a0a8; cursor: not-allowed; }
   .close-blocked { font-size: 12.5px; color: var(--muted); }
 
+  /* Greg (28/12/26), after Rita asked how to close (SAC) JLR Environmental,
+     which ended in Podio on the 14th before its close-out materials ever
+     reached the Dashboard: "create an Admin-only override to close anyway."
+     Deliberately quiet -- a text link under the real button, folded shut, so
+     it is not a second red button competing with the first. The amber it
+     opens into is the same amber the app uses everywhere else for "this is
+     out of the ordinary but it is allowed". */
+  .ovr { flex-basis: 100%; margin-top: 2px; }
+  .ovr-toggle {
+    font-family: inherit; font-size: 12.5px; font-weight: 600; color: var(--muted);
+    background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline;
+  }
+  .ovr-toggle:hover { color: var(--text); }
+  .ovr-body {
+    margin-top: 10px; padding: 12px 14px; border: 1px solid #e9c689;
+    background: #fff8ec; border-radius: 8px; max-width: 660px;
+  }
+  .ovr-note { margin: 0 0 10px; font-size: 12.5px; line-height: 1.55; color: #6b4a08; }
+  .ovr-note strong { font-weight: 700; }
+  .ovr-body textarea {
+    width: 100%; font-family: inherit; font-size: 13px; line-height: 1.5;
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; resize: vertical;
+  }
+  .ovr-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+
   .closed-stamp { font-size: 14px; color: var(--accent-dark); font-weight: 600; }
   .closed-sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
 
@@ -358,8 +383,106 @@
         !ready ? "Every item above has to be ticked first."
         : mayClose ? ""
         : isTeamLeadHere ? `Team Leads close on the last day of the month${nextMonthEnd ? " \u2014 the next is " + monthEndLabel(nextMonthEnd) : ""}.`
-        : "The Team Lead on this engagement, or an Admin, presses this one.")}</span>`;
+        : "The Team Lead on this engagement, or an Admin, presses this one.")}</span>
+      ${!ready && isSuperAdmin ? overrideHtml() : ""}`;
     $("btn-close")?.addEventListener("click", closeEngagement);
+    wireOverride();
+  }
+
+  // ---------- Closing one that will never be finished ----------
+  // Rita (28/12/26): "How do we close an engagement that was in progress and
+  // got closed before all the information was transferred to Dashboard...
+  // Can we force a close without all items being checked?"
+  //
+  // Shown only when something is actually unticked, and only to an Admin --
+  // if every item is green the ordinary button above already works, and a
+  // second way to do the same thing would just be clutter.
+  //
+  // The real gate is close_engagement_override() in 218, which checks
+  // is_super_admin() itself. That matters because this page does not call
+  // EGRoleView.mount() -- it loads inside an iframe on the workspace, where
+  // there is no account menu to mount into -- so isSuperAdmin here is the
+  // REAL role, not the effective one. An Admin viewing the app as a Team
+  // Lead would see this control and be refused by the database, which is the
+  // safe way round.
+  function overrideHtml() {
+    const unmet = autoItems.filter((i) => !i.ok);
+    const n = unmet.length;
+    return `
+      <div class="ovr">
+        <button type="button" class="ovr-toggle" id="ovr-toggle">Close anyway</button>
+        <div class="ovr-body hidden" id="ovr-body">
+          <p class="ovr-note">
+            This closes the engagement with <strong>${n} item${n === 1 ? "" : "s"} outstanding</strong>:
+            ${escapeHtml(unmet.map((i) => i.title).join("; "))}.
+            The client's dashboard is frozen exactly as it stands, blanks and all.
+            Admins only, and the reason below is kept with the engagement.
+          </p>
+          <textarea id="ovr-reason" rows="2"
+            placeholder="Why is this closing unfinished? e.g. Closed in Podio 12-14-26; close-out materials were never filed."></textarea>
+          <div class="ovr-actions">
+            <button type="button" class="btn-close" id="ovr-go" disabled>Close with items outstanding</button>
+            <span class="close-blocked" id="ovr-hint">A reason is needed first.</span>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function wireOverride() {
+    const toggle = $("ovr-toggle");
+    if (!toggle) return;
+    toggle.addEventListener("click", () => {
+      const body = $("ovr-body");
+      const opening = body.classList.contains("hidden");
+      body.classList.toggle("hidden", !opening);
+      toggle.textContent = opening ? "Never mind" : "Close anyway";
+      if (opening) $("ovr-reason").focus();
+    });
+    // The same ten characters the database asks for, so the button is live
+    // exactly when the write would go through.
+    const reason = $("ovr-reason");
+    reason.addEventListener("input", () => {
+      const ok = reason.value.trim().length >= 10;
+      $("ovr-go").disabled = !ok;
+      $("ovr-hint").textContent = ok ? "" : "A reason is needed first.";
+    });
+    $("ovr-go").addEventListener("click", closeAnyway);
+  }
+
+  async function closeAnyway() {
+    const unmet = autoItems.filter((i) => !i.ok);
+    const reason = $("ovr-reason").value.trim();
+    if (!confirm(
+      `Close this engagement with ${unmet.length} item${unmet.length === 1 ? "" : "s"} outstanding?\n\n`
+      + unmet.map((i) => "\u2022 " + i.title).join("\n")
+      + "\n\nThe client's dashboard is frozen exactly as it looks now. This is not something you can undo here."
+    )) return;
+
+    const btn = $("ovr-go");
+    btn.disabled = true;
+    btn.textContent = "Closing\u2026";
+
+    // One call, not two. The ordinary close does finalize_client() and the
+    // status change as separate round trips and has a banner for the case
+    // where the first lands and the second does not; the override does both
+    // inside one transaction, so that half-closed state cannot happen.
+    const { error } = await sb.rpc("close_engagement_override", {
+      p_client_id: currentClient.id,
+      p_reason: reason,
+      p_unmet: unmet.map((i) => i.key).join(", "),
+    });
+    if (error) {
+      btn.disabled = false;
+      btn.textContent = "Close with items outstanding";
+      showBanner("Couldn't close it, so nothing changed: " + error.message, "error");
+      return;
+    }
+
+    currentClient.project_status = "closed";
+    currentClient.closed_at = new Date().toISOString();
+    currentClient.closed_by_name = currentUser.full_name;
+    renderCloseRow();
+    showBanner("Engagement closed with items outstanding. The reason is on the record.", "success");
   }
 
   async function closeEngagement() {
