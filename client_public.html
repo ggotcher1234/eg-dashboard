@@ -1789,7 +1789,25 @@
       };
     }).filter((a) => a.questions.length || a.loose.length);
 
-    if (!areas.length) return [];
+    // Greg (29/12/26): "i use the dashboard on the initial discovery call
+    // with the client before there are any questions decided. The dashboard
+    // used to show the 4 boxes for each section... That was great because i
+    // could show them that is where the questions and the research are going
+    // to go. for some reason now the blank boxes are gone and it's harder to
+    // explain that to the client during the discover intro."
+    //
+    // Before anything exists the four named areas ARE the explanation, so
+    // they come back -- but only in that state, which is the whole reason
+    // this does not contradict the 1/12/26 rule below. An empty box that
+    // names a work area reads as work nobody did only when it is standing
+    // next to boxes that are full. When every box is empty it reads as the
+    // shape of the engagement to come, which is exactly what it is being
+    // used for on a discovery call.
+    if (!areas.length) {
+      return RESEARCH_AREAS.map(([, label, icon]) => ({
+        label, icon, entries: [], placeholder: true, awaiting: true,
+      }));
+    }
 
     areas.forEach((a) => { a.slots = 1; });
     let spare = RESEARCH_SLOTS - areas.length;
@@ -1844,7 +1862,9 @@
       <div class="research-card">
         <div class="rc-header"><span>${col.icon}</span> ${escapeHtml(col.label)}</div>
         <div class="rc-body">${col.placeholder
-          ? `<div class="rc-empty">No additional questions for this engagement.</div>`
+          ? `<div class="rc-empty">${col.awaiting
+              ? "Questions and research for this area will appear here."
+              : "No additional questions for this engagement."}</div>`
           : renderResearchAreaBody(col.entries, expandAll)}</div>
       </div>
     `);
