@@ -2189,8 +2189,9 @@
   // him: of 27 active roster members, one had signed in within two days,
   // eight were 16-31 days out, and eight had never signed in at all. So a
   // message can sit unread for a while, and the thread -- not the delivery --
-  // is what this earns its place on. Email on post is the obvious next step
-  // if that turns out to matter.
+  // is what this earns its place on. Email on post was the obvious next step
+  // if that turned out to matter; it did, and it is now sendChatMessage ->
+  // notifyTeamOfMessage -> the team-chat-notify function (Greg, 29/12/26).
   //
   // Who can see it is RLS, not this file: client_messages_select is
   // is_super_admin() OR is_assigned_to_client(), the same helper the hours
@@ -2404,11 +2405,14 @@
     if (typeof text !== "string") return false;
     const body = text.trim().slice(0, 4000);
     if (!body || !activeClient || !currentUser) return false;
-    const { error } = await sb.from("client_messages").insert({
+    // .select() so the new row's id comes back -- team-chat-notify needs it,
+    // and the author can always read their own message back (the SELECT
+    // policy is the same is_assigned_to_client() that let them insert).
+    const { data: posted, error } = await sb.from("client_messages").insert({
       client_id: activeClient.id,
       author_id: currentUser.id,
       body,
-    });
+    }).select("id").single();
     if (error) {
       // RLS answers a refused insert with a real error here rather than a
       // silent 0 rows, because an insert has nothing to return -- but say
@@ -2417,7 +2421,45 @@
       return false;
     }
     await loadMessages();
+    notifyTeamOfMessage(posted && posted.id);
     return true;
+  }
+
+  // Greg (29/12/26): "if someone enters a new Team Chat the client name and
+  // the message update gets emailed to the EG Team. Not the admins."
+  //
+  // The audience is decided inside team-chat-notify, not here: everyone
+  // assigned to this engagement, less the author, less every Admin. Doing it
+  // there means the browser never holds a list of colleagues' addresses, and
+  // the function can refuse anything but "announce your own message".
+  //
+  // Not awaited and deliberately silent. By the time this runs the message is
+  // saved and already on screen; whether an email left the building is not
+  // something the person posting can act on, and a red banner about mail
+  // would make a successful post look like a failure. Failures show up in the
+  // function's own logs.
+  //
+  // keepalive lets the request finish even if the tab is closing underneath
+  // it -- the one gap in calling this from the browser rather than from a
+  // database trigger.
+  async function notifyTeamOfMessage(messageId) {
+    if (!messageId) return;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return;
+      await fetch(`${SUPABASE_URL}/functions/v1/team-chat-notify`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+          "apikey": SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({ message_id: messageId }),
+        keepalive: true,
+      });
+    } catch (e) {
+      /* The post stands whatever happened to the email. */
+    }
   }
 
   async function removeMessage(id) {
