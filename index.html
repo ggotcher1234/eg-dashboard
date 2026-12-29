@@ -888,7 +888,6 @@
                     font-weight: 700; cursor: pointer; font-family: inherit; }
   .eng-ready-chip:hover { background: #e2eedd; }
   .eng-ready-chip.active { background: #37562c; border-color: #37562c; color: #fff; }
-  .eng-ready-chip .erc-when { font-weight: 500; opacity: 0.85; }
 
   .engagements-panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(20,48,77,0.05); }
   .eng-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 18px 12px; }
@@ -1965,19 +1964,6 @@
     for (const r of data || []) readyToCloseIds.add(r.client_id);
   }
 
-  // The last day of this month, as a date and as words. The rule itself is
-  // enforced in Eastern time (170); this is the label beside it, so the
-  // browser's own month is close enough and never disagrees about which month.
-  function monthEndLabel() {
-    const now = new Date();
-    const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    const isLastDay = now.getDate() === last.getDate();
-    return {
-      isLastDay,
-      text: last.toLocaleDateString(undefined, { month: "long", day: "numeric" }),
-    };
-  }
-
   function isReadyToClose(c) {
     return c.project_status !== "closed" && readyToCloseIds.has(c.id);
   }
@@ -2579,7 +2565,7 @@
     return `
       <div class="client-row" data-client-id="${c.id}">
         <div>
-          <div class="cr-name">${escapeHtml(c.name)}${isReadyToClose(c) ? `<span class="cr-ready-pill" title="The client has returned their Evaluation Sheet. Engagements are closed on the last day of the month.">Ready to close</span>` : ""}</div>
+          <div class="cr-name">${escapeHtml(c.name)}${isReadyToClose(c) ? `<span class="cr-ready-pill" title="The client has returned their Evaluation Sheet, so this engagement can be closed.">Ready to close</span>` : ""}</div>
         </div>
         <div class="eng-tl-block">
           ${teamLead ? `<div><div class="eng-tl-caption">Team Lead</div><div class="eng-tl-name-row"><div class="avatar-sm">${teamLeadAvatar ? `<img src="${escapeHtml(teamLeadAvatar)}" alt="" />` : escapeHtml(initials(teamLead))}</div><span class="eng-tl-name">${escapeHtml(teamLead)}</span></div></div>` : `<span class="cr-meta">No Team Lead</span>`}
@@ -2944,9 +2930,13 @@
     wireClientRows(list);
   }
 
-  // The count of engagements waiting on their month-end close, and the way to
-  // see just those. Hidden entirely when there are none and in the closed view,
-  // so it is a prompt rather than furniture.
+  // The count of engagements ready to be closed, and the way to see just
+  // those. Hidden entirely when there are none and in the closed view, so it
+  // is a prompt rather than furniture.
+  //
+  // It used to carry the date of the next month end, because that was the
+  // only day a Team Lead could close. 219 removed that rule (Rita, 29/12/26),
+  // so there is no date to wait for -- the count is the whole prompt.
   function renderReadyChip(pool) {
     const chip = $("eng-ready-chip");
     if (!chip) return;
@@ -2956,11 +2946,9 @@
       showOnlyReadyToClose = false;
       return;
     }
-    const { isLastDay, text } = monthEndLabel();
     chip.classList.remove("hidden");
     chip.classList.toggle("active", showOnlyReadyToClose);
-    chip.innerHTML = `${ready} ready to close`
-      + `<span class="erc-when">${isLastDay ? "&middot; today is the day" : `&middot; closes ${escapeHtml(text)}`}</span>`;
+    chip.innerHTML = `${ready} ready to close`;
     chip.title = showOnlyReadyToClose
       ? "Showing only engagements waiting to be closed. Click to show all again."
       : "These clients have returned their Evaluation Sheet. Click to see just those.";
