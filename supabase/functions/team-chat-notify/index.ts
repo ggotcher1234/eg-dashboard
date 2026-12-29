@@ -16,7 +16,8 @@
 // so Chris, Rita and Greg are skipped even on engagements where they hold the
 // Admin or QC slot. That audience deliberately matches the RLS on
 // client_messages (is_super_admin() OR is_assigned_to_client()), less the
-// admins: nobody is emailed a message they could not open in the app.
+// admins: nobody is emailed a message they could not open in the app. The
+// author is the one exception, copied at the bottom -- see the cc below.
 //
 // WHY THE BROWSER CALLS THIS, rather than a database trigger. A trigger would
 // need pg_net and a shared secret living in two places. This is called right
@@ -126,6 +127,17 @@ Deno.serve(async (req: Request) => {
   }
   if (!recipients.length) return jsonResponse({ sent: 0, reason: "No one else to tell." });
 
+  // Greg (29/12/26): "i've done a couple of them and i don't get a copy to
+  // confirm that the email went out and that i typed it correctly. we should
+  // also copy the sender of a team chat."
+  //
+  // Copied rather than addressed, so it reads as a receipt rather than as mail
+  // sent to yourself. Taken from the author row rather than from the loop
+  // above, which drops the author twice over -- once for being the author and
+  // again if they are an Admin, which is how Greg and Rita posting on an
+  // engagement would otherwise get nothing at all.
+  const cc = author?.email ? [author.email] : [];
+
   const resendKey = Deno.env.get("RESEND_API_KEY");
   if (!resendKey) return jsonResponse({ error: "RESEND_API_KEY is not set." }, 500);
 
@@ -164,6 +176,7 @@ Deno.serve(async (req: Request) => {
       // box. Reply-all then mirrors the thread's own audience.
       reply_to: author?.email || "egdashboard@economicgardening.org",
       to: recipients.map((r) => r.email),
+      cc,
       subject: `[Team Chat] ${client.name} \u2014 ${authorName}`,
       html,
     }),
@@ -173,5 +186,5 @@ Deno.serve(async (req: Request) => {
     const detail = await res.text();
     return jsonResponse({ error: "Resend refused it.", detail }, 502);
   }
-  return jsonResponse({ sent: recipients.length, to: recipients.map((r) => r.email) });
+  return jsonResponse({ sent: recipients.length, to: recipients.map((r) => r.email), cc });
 });
