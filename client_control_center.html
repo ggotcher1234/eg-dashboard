@@ -342,7 +342,25 @@
   }
   .chat-msg:hover .chat-del, .chat-del:focus-visible { opacity: 1; }
   .chat-del:hover { background: #fdf2f1; color: var(--danger); }
-  .chat-form { display: flex; gap: 6px; padding: 8px 9px; border-top: 1px solid var(--border); background: #fff; flex-shrink: 0; }
+  .chat-form { display: flex; gap: 6px; padding: 8px 9px; border-top: 1px solid var(--border); background: #fff; flex-shrink: 0; flex-wrap: wrap; }
+
+  /* Rita (30/12/26), via Greg: "I thought I could use this section for my
+     notes but I don't want any emails going out on the entries that I make."
+     Her four posts are all dated log entries -- "12-28-26 Sent Ethan a status
+     update request" -- while Greg's seven are messages actually meant for the
+     team. Same box, two jobs, so the switch is per person rather than per
+     role: turning it off for every Admin would silence the seven.
+     Full-width under the input so it is visible at the moment of sending,
+     which is the only moment it matters. */
+  .chat-notify {
+    flex-basis: 100%; display: flex; align-items: center; gap: 6px;
+    font-size: 11.5px; color: var(--muted); cursor: pointer; padding: 1px 3px 0;
+  }
+  .chat-form .chat-notify input {
+    flex: none; width: auto; min-width: 0; margin: 0; padding: 0;
+    border-radius: 3px; accent-color: var(--accent); cursor: pointer;
+  }
+  .chat-notify:hover { color: var(--text); }
   .chat-form input {
     flex: 1; min-width: 0; font-family: inherit; font-size: 12.5px; padding: 7px 10px;
     border: 1px solid var(--border); border-radius: 16px; background: #fff; color: var(--text);
@@ -1504,6 +1522,10 @@
                   <button type="submit" class="chat-send" id="cm-chat-send" aria-label="Send message">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
                   </button>
+                  <label class="chat-notify" for="cm-chat-notify">
+                    <input type="checkbox" id="cm-chat-notify" checked />
+                    <span>Email the team</span>
+                  </label>
                 </form>
               </div>
             </div>
@@ -2401,6 +2423,34 @@
   // The type guard is not redundant with the rename. Anything that reaches
   // this function with a non-string has not come from the composer, and the
   // one thing it must not do is write.
+  // Remembered per person, not per browser profile: a shared machine must
+  // not hand Rita's setting to whoever signs in next. Falls back to on, so a
+  // new person's first message behaves the way the feature was asked for.
+  const CHAT_NOTIFY_KEY = "eg-chat-notify";
+
+  function chatNotifyKey() {
+    return CHAT_NOTIFY_KEY + ":" + ((currentUser && currentUser.id) || "anon");
+  }
+
+  function applyChatNotifyPref() {
+    const box = $("cm-chat-notify");
+    if (!box) return;
+    let stored = null;
+    try { stored = localStorage.getItem(chatNotifyKey()); } catch (e) { /* private window */ }
+    box.checked = stored === null ? true : stored === "1";
+    if (box.dataset.wired) return;
+    box.dataset.wired = "1";
+    box.addEventListener("change", () => {
+      try { localStorage.setItem(chatNotifyKey(), box.checked ? "1" : "0"); }
+      catch (e) { /* the setting just will not survive the session */ }
+    });
+  }
+
+  function chatShouldNotify() {
+    const box = $("cm-chat-notify");
+    return !box || box.checked;
+  }
+
   async function sendChatMessage(text) {
     if (typeof text !== "string") return false;
     const body = text.trim().slice(0, 4000);
@@ -2421,7 +2471,8 @@
       return false;
     }
     await loadMessages();
-    notifyTeamOfMessage(posted && posted.id);
+    // Unticked means this was a note to the file, not a message to anybody.
+    if (chatShouldNotify()) notifyTeamOfMessage(posted && posted.id);
     return true;
   }
 
@@ -2581,6 +2632,8 @@
 
     currentUser = profile;
     isSuperAdmin = profile.role === "super_admin";
+    // Needs currentUser, because the setting is keyed to the person.
+    applyChatNotifyPref();
     $("loading-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
     maybeShowAiNudge();
